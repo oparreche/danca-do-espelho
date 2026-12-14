@@ -34,6 +34,14 @@ body.dois .qrbox img{height:34vh;width:34vh}
 #fim{display:none}
 .bSolo{font:inherit;font-weight:900;font-size:4.5vh;border:0;border-radius:6vh;padding:2vh 4vw;background:#ffd93d;color:#1b1464;cursor:pointer}
 .bSolo.sec{background:#ffffff33;color:#fff}
+#cena{position:fixed;left:0;right:0;top:9vh;text-align:center;font-size:5vh;font-weight:900;text-shadow:0 .4vh 1.5vh #000;display:none;padding:0 6vw}
+#mapa{display:none;background:radial-gradient(circle at 50% 20%,#2f9e4f,#0f3d1f 75%)}
+#trilha{display:flex;align-items:center;gap:1.5vw;font-size:9vh}
+.no{display:flex;flex-direction:column;align-items:center;font-size:9vh;line-height:1.1}
+.no small{font-size:3.4vh;max-width:15vw;opacity:.95;min-height:8vh}
+.no.trava{filter:grayscale(1) brightness(.6)}
+.no.atual{transform:scale(1.18);filter:drop-shadow(0 0 2vh #ffd93d)}
+.seta{font-size:5vh;opacity:.7}
 </style>
 </head>
 <body>
@@ -51,6 +59,13 @@ body.dois .qrbox img{height:34vh;width:34vh}
   <div class="bar"><i id="ajBar"></i></div>
 </div>
 <div id="msg"></div>
+<div id="cena"></div>
+<div class="tela" id="mapa">
+  <h1 id="mapaTit">🌲 Floresta Encantada 🌲</h1>
+  <p id="mapaTxt"></p>
+  <div id="trilha"></div>
+  <p id="gestoMapa" style="font-size:3.4vw">🙌 Levante os <b>dois braços</b> por 2 segundos para continuar</p>
+</div>
 <div id="aviso"></div>
 <div class="tempo" id="tempoBox"><i id="tempo"></i></div>
 
@@ -83,6 +98,7 @@ body.dois .qrbox img{height:34vh;width:34vh}
   <h1 id="fimTitulo"></h1>
   <p id="fimTexto"></p>
   <p id="fimTv">Aperte <b>Jogar</b> no celular para jogar de novo</p>
+  <p id="gesto" style="font-size:3.2vw;margin:1vw 0">🙌 Levante os <b>dois braços</b> por 2 segundos para jogar de novo</p>
   <div id="fimSolo" style="display:none;gap:3vw;flex-direction:row">
     <button class="bSolo" id="bDeNovo">↻ Jogar de novo</button>
     <button class="bSolo sec" id="bMenu">⌂ Menu</button>
@@ -198,7 +214,7 @@ const LIGACOES = [[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24
 const CORES = ['#4da6ff','#ff9f43'];
 let ultimo = null, ultimoT = 0;
 let MODO = 'inteiro', fase = 'espera', NJ = 1, estado = null, jogadores = [], ajuste = null;
-const emJogo = () => fase==='jogo' || fase==='ajuste' || fase==='contagem';
+const emJogo = () => fase==='jogo' || fase==='ajuste' || fase==='contagem' || fase==='mapa';
 
 let RODADAS = 10, TEMPO_RODADA = 7000, HOLD = 500, NIVEL = 2;
 const NIVEIS = {
@@ -212,7 +228,7 @@ function zonaDe(i){ return NJ===1 ? [.25,.75] : (i===0 ? [.05,.5] : [.5,.95]); }
 function desenhaCena(){
   const W = cv.width, H = cv.height;
   const g = cx.createRadialGradient(W/2,H*.3,H*.1,W/2,H/2,H);
-  g.addColorStop(0,'#3a2fb8'); g.addColorStop(1,'#120c4a');
+  if(AVENTURA){ g.addColorStop(0,'#2f9e4f'); g.addColorStop(1,'#0b2e17'); } else { g.addColorStop(0,'#3a2fb8'); g.addColorStop(1,'#120c4a'); }
   cx.fillStyle = g; cx.fillRect(0,0,W,H);
   if(!ultimo || !(emJogo())) return;
   const ar = ultimo.w / ultimo.h;
@@ -330,9 +346,10 @@ function ajusteTick(){
     if(dica && agora-ultFala > 3500 && (dica !== a.ultDica || agora-a.ultDicaT > 8000)){ a.ultDica = dica; a.ultDicaT = agora; falar(DICAS[dica][1]); }
   }
 }
-function comecar(nivel, nj, modo){
+function comecar(nivel, nj, modo, aventura){
+  AVENTURA = !!aventura; if(AVENTURA) nj = 1;
   NIVEL = NIVEIS[nivel] ? nivel : NIVEL; NJ = nj===2 ? 2 : 1; MODO = modo==='meio' ? 'meio' : 'inteiro';
-  ['espera','pronto','fim'].forEach(i=>$(i).style.display='none');
+  ['espera','pronto','fim','mapa'].forEach(i=>$(i).style.display='none'); $('cena').style.display='none';
   $('top').style.display='none'; $('card').style.display='none'; $('tempoBox').style.display='none';
   jogadores = []; ajuste = { ok:[false,false], okDesde:0, ultDica:null, ultDicaT:0, alcance:[null,null] };
   fase = 'ajuste'; $('ajuste').style.display = 'block'; $('ajBar').style.width='0'; $('aviso').textContent='';
@@ -343,6 +360,7 @@ function concluirAjuste(pulou){
   if(fase !== 'ajuste') return;
   fase = 'contagem'; $('ajuste').style.display='none'; $('aviso').textContent='';
   tocar('acerto'); if(!pulou) falar('Perfeito! Vamos começar!');
+  if(AVENTURA){ setTimeout(mostraMapa, pulou ? 300 : 1900); return; }
   setTimeout(contagem, pulou ? 300 : 1900);
 }
 function contagem(){
@@ -358,17 +376,26 @@ function contagem(){
 
 /* ---------- Jogo ---------- */
 function placar(){
-  if(NJ===1){ $('pontos').textContent = '⭐ '+jogadores[0].pontos+' · '+NIVEIS[NIVEL].nome+(MODO==='meio'?' · meio corpo':''); $('pontos2').textContent=''; }
+  if(NJ===1 && AVENTURA){ $('pontos').textContent = '🌲 Fase '+(av.fase+1)+' · ⭐ '+jogadores[0].pontos; $('pontos2').textContent=''; }
+  else if(NJ===1){ $('pontos').textContent = '⭐ '+jogadores[0].pontos+' · '+NIVEIS[NIVEL].nome+(MODO==='meio'?' · meio corpo':''); $('pontos2').textContent=''; }
   else { $('pontos').textContent = '🔵 '+jogadores[0].pontos; $('pontos2').textContent = '🟠 '+jogadores[1].pontos; }
 }
 function iniciaJogo(){
   const cfg = NIVEIS[NIVEL]; RODADAS = cfg.rodadas; TEMPO_RODADA = cfg.tempo; HOLD = cfg.hold;
-  const pool = POSES.filter(p => p.n <= NIVEL && !(MODO==='meio' && p.pernas)), ordem = [];
+  const pool = POSES.filter(p => p.n <= NIVEL && !(MODO==='meio' && p.pernas)), ordem = []; let falas = null;
+  if(AVENTURA){
+    const passos = FASES[av.fase].passos; RODADAS = passos.length; falas = [];
+    passos.forEach(([id, txt, emoji, alt]) => {
+      let p = POSES.find(q => q.id===id);
+      if(MODO==='meio' && p.pernas){ p = POSES.find(q => q.id===alt); txt = ALT_TXT[alt] || FALA[alt]; }
+      ordem.push(p); falas.push({ txt, emoji });
+    });
+  } else
   while(ordem.length < RODADAS){
     [...pool].sort(()=>Math.random()-.5).forEach(p=>{ if(ordem.length<RODADAS && p !== ordem[ordem.length-1]) ordem.push(p); });
   }
   jogadores = Array.from({length:NJ}, () => ({ pontos:0, acertos:0, hold:0, feito:false, ok:false, hist:[], pulou:false, palmasAbriu:false }));
-  estado = { ordem, i:-1, ult:performance.now() };
+  estado = { ordem, falas, i:-1, ult:performance.now() };
   fase = 'jogo';
   $('top').style.display='flex'; $('card').style.display='block'; $('tempoBox').style.display='block';
   $('hold2').parentElement.style.display = NJ===2 ? 'block' : 'none';
@@ -385,13 +412,25 @@ function proxima(){
   $('nome').textContent = pose.nome; $('rodada').textContent = (s.i+1)+'/'+RODADAS;
   $('hold').style.width='0'; $('hold2').style.width='0';
   desenhaBoneco(pose);
-  setTimeout(()=>{ if(fase==='jogo' && estado===s && s.pose===pose && !s.fimRodadaAte) falar(FALA[pose.id]); }, s.i===0 ? 600 : 700);
+  const cena = AVENTURA && s.falas[s.i];
+  if(cena){ $('cena').textContent = cena.emoji + ' ' + cena.txt; $('cena').style.display='block'; }
+  setTimeout(()=>{ if(fase==='jogo' && estado===s && s.pose===pose && !s.fimRodadaAte) falar(cena ? cena.txt : FALA[pose.id]); }, s.i===0 ? 600 : 700);
 }
 function msg(t, ms=900){ const m=$('msg'); m.textContent=t; m.classList.add('on'); clearTimeout(msg.t); msg.t=setTimeout(()=>m.classList.remove('on'),ms); }
 function terminar(){
   fase = 'fim';
-  $('top').style.display='none'; $('card').style.display='none'; $('tempoBox').style.display='none'; $('aviso').textContent='';
+  $('top').style.display='none'; $('card').style.display='none'; $('tempoBox').style.display='none'; $('aviso').textContent=''; $('cena').style.display='none';
   let fala;
+  if(AVENTURA){
+    const j = jogadores[0], pct = j.acertos/RODADAS, n = pct>=.8?3: pct>=.5?2: pct>0?1:0, f = FASES[av.fase], ultima = av.fase === FASES.length-1;
+    av.estrelas[av.fase] = Math.max(av.estrelas[av.fase]||0, n); salvaAv();
+    $('estrelas').textContent = '⭐'.repeat(n)+'☆'.repeat(3-n);
+    if(n===0){ $('fimTitulo').textContent = 'Quase! 💪'; fala = 'Quase! Vamos tentar essa fase de novo?'; $('fimTexto').textContent = f.nome+' · acertou 0 de '+RODADAS; av.prox = av.fase; }
+    else if(ultima){ $('fimTitulo').textContent = 'Você salvou a floresta! 🏆'; fala = 'Parabéns! Você salvou a Floresta Encantada! Todos os bichinhos estão em festa!'; $('fimTexto').textContent = f.nome+' · '+j.acertos+' de '+RODADAS+' poses'; av.prox = -1; }
+    else { $('fimTitulo').textContent = 'Fase completa! 🌟'; fala = 'Muito bem! Você completou a fase! Vamos para a próxima?'; $('fimTexto').textContent = f.nome+' · '+j.acertos+' de '+RODADAS+' poses'; av.prox = av.fase+1; }
+    $('gesto').dataset.tx = av.prox<0 ? '🙌 Levante os <b>dois braços</b> para ver o mapa' : n===0 ? '🙌 Levante os <b>dois braços</b> para tentar de novo' : '🙌 Levante os <b>dois braços</b> para a próxima fase';
+    $('gesto').innerHTML = $('gesto').dataset.tx;
+  } else
   if(NJ===1){
     const j = jogadores[0], pct = j.acertos/RODADAS, n = pct>=.8?3: pct>=.5?2: pct>0?1:0;
     $('estrelas').textContent = '⭐'.repeat(n)+'☆'.repeat(3-n);
@@ -405,10 +444,89 @@ function terminar(){
     else { const v = a.pontos > b.pontos ? 1 : 2; $('fimTitulo').textContent = `Jogador ${v} venceu! 🏆`; fala = v===1 ? 'Jogador um venceu! Parabéns!' : 'Jogador dois venceu! Parabéns!'; }
     $('fimTexto').textContent = `Nível ${NIVEIS[NIVEL].nome} · acertos: Jogador 1 = ${a.acertos}/${RODADAS} · Jogador 2 = ${b.acertos}/${RODADAS}`;
   }
-  $('fim').style.display='flex';
+  $('fim').style.display='flex'; gestoDesde = 0; if(!SOLO) $('fimTv').style.display = AVENTURA ? 'none' : '';
   musica(false); tocar('fim'); setTimeout(()=>falar(fala), 900); enviar({t:'estado',s:'fim'});
 }
 
+/* Gesto: os dois pulsos acima da cabeça, por 2 s = continuar (sem tocar no celular) */
+let gestoDesde = 0;
+const GESTO_TXT = '🙌 Levante os <b>dois braços</b> por 2 segundos para jogar de novo';
+function fimTick(){
+  const el = fase==='mapa' ? $('gestoMapa') : $('gesto'), base = fase==='mapa' ? '🙌 Levante os <b>dois braços</b> por 2 segundos para continuar' : ($('gesto').dataset.tx || GESTO_TXT);
+  const p = ultimo && ultimo.ps && ultimo.ps[0], agora = performance.now();
+  const levantou = p && vis(p,0,15,16) && p[15].y < p[0].y && p[16].y < p[0].y;
+  if(!levantou){ gestoDesde = 0; el.innerHTML = base; return; }
+  if(!gestoDesde) gestoDesde = agora;
+  const f = (agora - gestoDesde) / 2000;
+  el.innerHTML = '🙌 Segure… ' + '●'.repeat(Math.min(4, Math.floor(f*4)+1)) + '○'.repeat(Math.max(0, 3-Math.floor(f*4)));
+  if(f >= 1){ gestoDesde = 0; aoGesto(); }
+}
+function aoGesto(){
+  if(fase==='mapa'){ $('mapa').style.display='none'; iniciarFase(av.prox >= 0 ? av.prox : proximaPendente()); return; }
+  $('fim').style.display='none';
+  if(AVENTURA){ if(av.prox < 0) mostraMapa(); else iniciarFase(av.prox); }
+  else comecar(NIVEL, NJ, MODO);
+}
+
+/* ---------- Modo Aventura: Floresta Encantada ---------- */
+let AVENTURA = false;
+const ALT_TXT = { cima:'Estique os braços para cima!', palmas:'Bata palmas!', ombros:'Coloque as mãos nos ombros!', cabeca:'Coloque as mãos na cabeça!' };
+const FASES = [
+  { nome:'Os amigos da floresta', emoji:'🐦', intro:'Fase um: os amigos da floresta. Os bichinhos acordaram e querem brincar com você!', passos:[
+    ['cima','Estique-se bem alto como uma árvore!','🌳'],
+    ['palmas','Bata palmas para acordar os passarinhos!','🐦'],
+    ['T','Abra as asas e voe com os passarinhos!','🕊️'],
+    ['cabeca','Mãos na cabeça: você é o coelhinho de orelhas grandes!','🐰'],
+    ['cintura','Mãos na cintura, como o esquilo orgulhoso!','🐿️'] ]},
+  { nome:'O rio das borboletas', emoji:'🌊', intro:'Fase dois: o rio das borboletas. Vamos atravessar o rio!', passos:[
+    ['ladoD','Estique o braço direito: remar de um lado!','🛶'],
+    ['ladoE','Agora o braço esquerdo: remar do outro lado!','🛶'],
+    ['pular','Pule bem alto sobre as pedras do rio!','🪨','cima'],
+    ['direita','Levante a mão direita para pegar a borboleta!','🦋'],
+    ['esquerda','Levante a mão esquerda para pegar outra borboleta!','🦋'] ]},
+  { nome:'A montanha das nuvens', emoji:'⛰️', intro:'Fase três: a montanha das nuvens. Hora de subir bem alto!', passos:[
+    ['joelhoD','Levante o joelho direito: suba a montanha!','🥾','ombros'],
+    ['joelhoE','Levante o joelho esquerdo: continue subindo!','🥾','cabeca'],
+    ['juntasAlto','Junte as mãos lá no alto para tocar as nuvens!','☁️'],
+    ['V','Faça um V de vitória no topo da montanha!','🏔️'],
+    ['abracar','Abrace você mesmo: que friozinho lá em cima!','🧣'] ]},
+  { nome:'A caverna do ursinho', emoji:'🐻', intro:'Fase quatro: a caverna do ursinho. Shh, ele está dormindo!', passos:[
+    ['agachar','Agache bem devagarinho para entrar na caverna!','🕳️','ombros'],
+    ['ombros','Mãos nos ombros: vamos andar de fininho!','🤫'],
+    ['inclinaD','Incline para a direita para olhar a toca!','🔦'],
+    ['inclinaE','Incline para a esquerda para olhar a outra toca!','🔦'],
+    ['abracar','Abrace o ursinho que acordou carente!','🐻'] ]},
+  { nome:'A festa da floresta', emoji:'🎉', intro:'Fase cinco: a festa da floresta! Todos os bichinhos querem dançar com você!', passos:[
+    ['estrela','Faça uma estrela, como os vaga-lumes!','✨','V'],
+    ['palmas','Bata palmas no ritmo da festa!','🥁'],
+    ['inclinaD','Dance inclinando para a direita!','💃'],
+    ['inclinaE','Dance inclinando para a esquerda!','🕺'],
+    ['cima','Braços para cima: viva a floresta!','🎉'] ]},
+];
+let av = { fase:0, prox:0, estrelas:[] };
+try{ const g = JSON.parse(localStorage.getItem('dancaFloresta')||'null'); if(g && Array.isArray(g.estrelas)) av.estrelas = g.estrelas; }catch(e){}
+function salvaAv(){ try{ localStorage.setItem('dancaFloresta', JSON.stringify({ estrelas:av.estrelas })); }catch(e){} }
+function proximaPendente(){ const i = FASES.findIndex((_,k) => !(av.estrelas[k] > 0)); return i < 0 ? 0 : i; }
+function mostraMapa(){
+  fase = 'mapa'; gestoDesde = 0;
+  ['espera','pronto','fim'].forEach(i=>$(i).style.display='none'); $('ajuste').style.display='none'; $('cena').style.display='none';
+  av.prox = proximaPendente();
+  const todas = FASES.every((_,k) => av.estrelas[k] > 0);
+  $('trilha').innerHTML = FASES.map((f,k) => {
+    const n = av.estrelas[k] || 0, travada = k > av.prox && !todas;
+    return (k ? '<span class="seta">➜</span>' : '') + `<div class="no${k===av.prox && !todas ? ' atual':''}${travada?' trava':''}">${travada?'🔒':f.emoji}<small>${f.nome}</small><small>${'⭐'.repeat(n)}${'☆'.repeat(3-n)}</small></div>`;
+  }).join('');
+  $('mapaTxt').textContent = todas ? 'Você já salvou a floresta! Quer brincar de novo desde o começo?' : (av.estrelas.some(x=>x>0) ? 'Vamos continuar a aventura!' : 'Os bichinhos precisam da sua ajuda para salvar a floresta!');
+  $('mapa').style.display = 'flex';
+  falar(todas ? 'Você já salvou a floresta! Levante os dois braços para brincar de novo!' : 'Bem-vindo à Floresta Encantada! Levante os dois braços para começar a próxima fase!');
+  if(todas) av.prox = 0;
+  enviar({t:'estado', s:'pronto'});
+}
+function iniciarFase(k){
+  av.fase = k; av.prox = k; fase = 'contagem'; $('mapa').style.display='none'; $('fim').style.display='none';
+  msg(FASES[k].emoji+' Fase '+(k+1), 1600); falar(FASES[k].intro);
+  setTimeout(contagem, 3800);
+}
 function jogoTick(){
   const s = estado, agora = performance.now(), dt = Math.min(100, agora - s.ult); s.ult = agora;
   if(!s.pose) return;
@@ -462,6 +580,7 @@ function quadro(){
   if(ultimo && !velho){
     if(fase==='ajuste' && ajuste) ajusteTick();
     else if(fase==='jogo') jogoTick();
+    else if(fase==='fim' || fase==='mapa') fimTick();
   } else if(fase==='jogo' || fase==='ajuste'){
     $('aviso').textContent = '📱 Perdi o sinal do celular…'; if(estado) estado.ult = performance.now();
   }
@@ -487,7 +606,7 @@ function aoAbrir(){
 }
 function aoDados(d){
   if(d.t === 'q'){ const ps = d.ps || [d.p]; ultimo = { w:d.w, h:d.h, ps:ps.map(p => p ? p.map(a=>({x:a[0],y:a[1],visibility:a[2]})) : null) }; ultimoT = performance.now(); }
-  else if(d.t === 'iniciar'){ if(!emJogo()) comecar(d.nivel, d.jogadores, d.modo); }
+  else if(d.t === 'iniciar'){ if(!emJogo()) comecar(d.nivel, d.jogadores, d.modo, d.aventura); }
   else if(d.t === 'pular'){ concluirAjuste(true); }
 }
 function aoFechar(){
@@ -551,12 +670,12 @@ if(SOLO){
   $('fimTv').style.display='none'; $('fimSolo').style.display='flex'; $('bSair').style.display='block';
   fase = 'pronto';
   addEventListener('message', e => { const d = e.data && e.data.danca; if(d) aoDados(d); });
-  $('bDeNovo').onclick = () => { $('fim').style.display='none'; comecar(NIVEL, NJ, MODO); };
+  $('bDeNovo').onclick = () => aoGesto();
   $('bMenu').onclick = $('bSair').onclick = () => conn.send({ t:'sair' });
   Som.pronto();
 } else criaPeer();
 addEventListener('click', ()=>Som.pronto());
-addEventListener('keydown', e => { Som.pronto(); if(e.key==='Enter' && conn && conn.open){ if(fase==='ajuste') concluirAjuste(true); else if(!emJogo()) comecar(NIVEL, NJ, MODO); } });
+addEventListener('keydown', e => { Som.pronto(); if(e.key==='Enter' && conn && conn.open){ if(fase==='ajuste') concluirAjuste(true); else if(fase==='mapa') aoGesto(); else if(fase==='fim') aoGesto(); else if(!emJogo()) comecar(NIVEL, NJ, MODO, AVENTURA); } });
 </script>
 </body>
 </html>

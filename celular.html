@@ -67,6 +67,7 @@ button:disabled{opacity:.5}
   <div id="dicaJ" style="font-size:14px;opacity:.85;display:none">Com 2 jogadores, deixe o celular deitado (horizontal) para caberem os dois.</div>
   <div class="niveis" id="modos"><button data-m="inteiro" class="on">🧍 Corpo todo</button><button data-m="meio">🧑 Meio corpo (mais perto)</button></div>
   <div id="dicaM" style="font-size:14px;opacity:.85;display:none">Meio corpo: fique mais perto, só as poses de braços e tronco. Deixe o celular deitado.</div>
+  <div class="niveis" id="tipo"><button data-t="livre" class="on">🎯 Jogo livre</button><button data-t="aventura">🗺️ Aventura: Floresta</button></div>
   <div class="niveis" id="niveis"><button data-n="1">⭐ Fácil</button><button data-n="2" class="on">⭐⭐ Médio</button><button data-n="3">⭐⭐⭐ Difícil</button></div>
   <button id="btnJogar">▶ Jogar</button>
   <button id="btnPular" class="sec" style="display:none;font-size:18px;padding:10px 22px;background:#ffffff22;color:#fff;box-shadow:none">⏭ Pular ajuste</button>
@@ -201,7 +202,8 @@ function abrirConexao(cod){
   });
 }
 
-let nivel = 2, njog = 1, modo = 'inteiro';
+let nivel = 2, njog = 1, modo = 'inteiro', aventura = false;
+document.querySelectorAll('#tipo button').forEach(b => b.onclick = () => { aventura = b.dataset.t==='aventura'; document.querySelectorAll('#tipo button').forEach(x => x.classList.toggle('on', x===b)); if(aventura){ njog = 1; document.querySelectorAll('#jogs button').forEach(x => x.classList.toggle('on', x.dataset.j==='1')); } });
 document.querySelectorAll('#modos button').forEach(b => b.onclick = () => { modo = b.dataset.m; document.querySelectorAll('#modos button').forEach(x => x.classList.toggle('on', x===b)); $('dicaM').style.display = modo==='meio' ? 'block' : 'none'; });
 document.querySelectorAll('#niveis button').forEach(b => b.onclick = () => { nivel = +b.dataset.n; document.querySelectorAll('#niveis button').forEach(x => x.classList.toggle('on', x===b)); });
 document.querySelectorAll('#jogs button').forEach(b => b.onclick = () => {
@@ -229,8 +231,8 @@ if(APP){
 }
 $('btnJogar').onclick = () => {
   Som.pronto();
-  if(solo){ fr.style.display='block'; orient(true); setTimeout(() => { if(conn && conn.open) conn.send({t:'iniciar', nivel:nivel, jogadores:njog, modo:modo}); }, 350); return; }
-  if(conn && conn.open) conn.send({t:'iniciar', nivel:nivel, jogadores:njog, modo:modo});
+  if(solo){ fr.style.display='block'; orient(true); setTimeout(() => { if(conn && conn.open) conn.send({t:'iniciar', nivel:nivel, jogadores:njog, modo:modo, aventura:aventura && njog===1}); }, 350); return; }
+  if(conn && conn.open) conn.send({t:'iniciar', nivel:nivel, jogadores:njog, modo:modo, aventura:aventura && njog===1});
 };
 
 function loop(){
