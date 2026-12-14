@@ -214,7 +214,7 @@ const LIGACOES = [[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24
 const CORES = ['#4da6ff','#ff9f43'];
 let ultimo = null, ultimoT = 0;
 let MODO = 'inteiro', fase = 'espera', NJ = 1, estado = null, jogadores = [], ajuste = null;
-const emJogo = () => fase==='jogo' || fase==='ajuste' || fase==='contagem' || fase==='mapa';
+const emJogo = () => fase==='jogo' || fase==='ajuste' || fase==='contagem' || fase==='mapa' || fase==='corrida';
 
 let RODADAS = 10, TEMPO_RODADA = 7000, HOLD = 500, NIVEL = 2;
 const NIVEIS = {
@@ -230,6 +230,7 @@ function desenhaCena(){
   const g = cx.createRadialGradient(W/2,H*.3,H*.1,W/2,H/2,H);
   if(AVENTURA){ g.addColorStop(0,'#2f9e4f'); g.addColorStop(1,'#0b2e17'); } else { g.addColorStop(0,'#3a2fb8'); g.addColorStop(1,'#120c4a'); }
   cx.fillStyle = g; cx.fillRect(0,0,W,H);
+  if(fase==='corrida'){ desenhaCorrida(W,H); return; }
   if(!ultimo || !(emJogo())) return;
   const ar = ultimo.w / ultimo.h;
   let ch = H*.88, cw = ch*ar; const lim = ar>1 ? W*.68 : W*.5; if(cw > lim){ cw = lim; ch = cw/ar; }
@@ -346,8 +347,9 @@ function ajusteTick(){
     if(dica && agora-ultFala > 3500 && (dica !== a.ultDica || agora-a.ultDicaT > 8000)){ a.ultDica = dica; a.ultDicaT = agora; falar(DICAS[dica][1]); }
   }
 }
-function comecar(nivel, nj, modo, aventura){
-  AVENTURA = !!aventura; if(AVENTURA) nj = 1;
+function comecar(nivel, nj, modo, aventura, corrida){
+  delete $('gesto').dataset.tx;
+  AVENTURA = !!aventura; CORRIDA = !!corrida; if(AVENTURA || CORRIDA) nj = 1;
   NIVEL = NIVEIS[nivel] ? nivel : NIVEL; NJ = nj===2 ? 2 : 1; MODO = modo==='meio' ? 'meio' : 'inteiro';
   ['espera','pronto','fim','mapa'].forEach(i=>$(i).style.display='none'); $('cena').style.display='none';
   $('top').style.display='none'; $('card').style.display='none'; $('tempoBox').style.display='none';
@@ -381,6 +383,7 @@ function placar(){
   else { $('pontos').textContent = '🔵 '+jogadores[0].pontos; $('pontos2').textContent = '🟠 '+jogadores[1].pontos; }
 }
 function iniciaJogo(){
+  if(CORRIDA) return iniciaCorrida();
   const cfg = NIVEIS[NIVEL]; RODADAS = cfg.rodadas; TEMPO_RODADA = cfg.tempo; HOLD = cfg.hold;
   const pool = POSES.filter(p => p.n <= NIVEL && !(MODO==='meio' && p.pernas)), ordem = []; let falas = null;
   if(AVENTURA){
@@ -465,7 +468,133 @@ function aoGesto(){
   if(fase==='mapa'){ $('mapa').style.display='none'; iniciarFase(av.prox >= 0 ? av.prox : proximaPendente()); return; }
   $('fim').style.display='none';
   if(AVENTURA){ if(av.prox < 0) mostraMapa(); else iniciarFase(av.prox); }
-  else comecar(NIVEL, NJ, MODO);
+  else comecar(NIVEL, NJ, MODO, false, CORRIDA);
+}
+
+
+/* ---------- Corrida na Floresta: desvie das pedras, abaixe nos galhos e acerte os alvos ---------- */
+let CORRIDA = false, CR = null;
+const CR_DUR = { 1:55000, 2:70000, 3:85000 }, CR_APROX = { 1:3000, 2:2500, 3:2100 };
+function iniciaCorrida(){
+  fase = 'corrida'; ['espera','pronto','fim','mapa','ajuste'].forEach(i=>$(i).style.display='none');
+  $('top').style.display='none'; $('card').style.display='none'; $('tempoBox').style.display='none'; $('cena').style.display='none'; $('aviso').textContent='';
+  const agora = performance.now();
+  CR = { ini:agora, ult:agora, dur:CR_DUR[NIVEL]||70000, aprox:CR_APROX[NIVEL]||2500, objs:[], vidas:3, pontos:0, alvos:0, acertos:0,
+         lane:1, pulando:false, abaixado:false, tPulo:0, tAbaixa:0, base:null, amostras:[], prox:agora+2600, shake:0, urso:0, dica:0, msgT:0, msgTxt:'', t:0 };
+  musica(true); falar('Corra pela floresta! Fuja do ursinho! Mexa o corpo para os lados, pule, abaixe e acerte os alvos com as mãos!');
+  enviar({t:'estado', s:'jogando'});
+}
+function corridaTick(){
+  const c = CR, agora = performance.now(), dt = Math.min(100, agora - c.ult); c.ult = agora; c.t = agora - c.ini;
+  const p = ultimo && ultimo.ps && ultimo.ps[0];
+  let sx = null, oy = null, sw = null;
+  if(p && vis(p,11,12)){ sx = 1 - (p[11].x+p[12].x)/2; oy = (p[11].y+p[12].y)/2; sw = medidas(p).swy; }
+  // calibra a posição "neutra" nos primeiros 1,8 s
+  if(!c.base){
+    if(sx !== null) c.amostras.push([sx, oy, sw]);
+    if(c.t > 1800 && c.amostras.length > 5){
+      const m = i => c.amostras.reduce((a,v)=>a+v[i],0)/c.amostras.length;
+      c.base = { x:m(0), y:m(1), sw:m(2) };
+    }
+  } else if(sx !== null){
+    c.lane = sx < c.base.x - .08 ? 0 : sx > c.base.x + .08 ? 2 : 1;
+    const saltou = oy < c.base.y - .3*c.base.sw, abaixou = oy > c.base.y + .38*c.base.sw;
+    if(saltou) c.tPulo = agora; if(abaixou) c.tAbaixa = agora;
+    c.pulando = agora - c.tPulo < 450; c.abaixado = agora - c.tAbaixa < 450;
+  }
+  const maoD = p && vis(p,12,16) && c.base && p[16].y < p[12].y - .15*c.base.sw;
+  const maoE = p && vis(p,11,15) && c.base && p[15].y < p[11].y - .15*c.base.sw;
+  // novos obstáculos
+  if(c.base && agora >= c.prox && c.t < c.dur - c.aprox){
+    const r = Math.random(), lane = Math.floor(Math.random()*3);
+    const tipo = r < .38 ? 'pedra' : r < .62 ? 'galho' : 'alvo';
+    const o = { tipo, lane, z:1, feito:false, cumpriu:false, falou:false };
+    if(tipo==='alvo'){ o.lado = Math.random()<.5 ? 'D' : 'E'; o.lane = o.lado==='D' ? 2 : 0; }
+    c.objs.push(o);
+    c.prox = agora + (NIVEL===1 ? 1700 : NIVEL===2 ? 1350 : 1100) + Math.random()*500;
+  }
+  c.objs.forEach(o => {
+    o.z -= dt / c.aprox;
+    if(o.feito) return;
+    if(o.z < .62 && !o.falou && agora - c.dica > 1500){
+      o.falou = true; c.dica = agora;
+      falar(o.tipo==='pedra' ? (Math.random()<.5 ? 'Pule!' : 'Saia do caminho!') : o.tipo==='galho' ? 'Abaixe!' : (o.lado==='D' ? 'Alvo! Mão direita!' : 'Alvo! Mão esquerda!'));
+    }
+    if(o.z < .3){
+      if(o.tipo==='galho' && c.abaixado) o.cumpriu = true;
+      if(o.tipo==='pedra' && c.pulando && c.lane===o.lane) o.cumpriu = true;
+      if(o.tipo==='alvo' && ((o.lado==='D' && maoD) || (o.lado==='E' && maoE))) o.cumpriu = true;
+    }
+    if(o.tipo==='alvo' && o.cumpriu){ o.feito = true; c.pontos += 25; c.alvos++; c.acertos++; c.msgTxt='🎯 +25'; c.msgT = agora; tocar('acerto'); }
+    else if(o.z <= .04){
+      o.feito = true;
+      if(o.tipo==='alvo'){ c.alvos++; c.msgTxt='Quase!'; c.msgT = agora; }
+      else {
+        const livre = o.tipo==='pedra' ? (o.cumpriu || c.lane !== o.lane) : o.cumpriu;
+        if(livre){ c.pontos += 10; tocar('tick'); }
+        else { c.vidas--; c.shake = agora + 500; c.urso = Math.min(1, c.urso + .34); c.msgTxt='Ai! 💥'; c.msgT = agora; tocar('erro'); }
+      }
+    }
+  });
+  c.objs = c.objs.filter(o => o.z > -.15);
+  c.urso = Math.max(0, c.urso - dt/20000);
+  if(c.vidas <= 0) return fimCorrida(false);
+  if(c.t >= c.dur && c.objs.every(o=>o.feito)) return fimCorrida(true);
+}
+function fimCorrida(venceu){
+  const c = CR; fase = 'fim'; musica(false);
+  const n = !venceu ? 0 : c.vidas >= 3 ? 3 : c.vidas === 2 ? 2 : 1;
+  $('estrelas').textContent = '⭐'.repeat(n)+'☆'.repeat(3-n);
+  $('fimTitulo').textContent = venceu ? 'Você escapou do ursinho! 🏆' : 'O ursinho te alcançou! 🐻';
+  $('fimTexto').textContent = `${c.pontos} pontos · alvos acertados: ${c.acertos} de ${c.alvos}`;
+  $('gesto').dataset.tx = '🙌 Levante os <b>dois braços</b> para correr de novo'; $('gesto').innerHTML = $('gesto').dataset.tx;
+  $('fim').style.display='flex'; gestoDesde = 0; if(!SOLO) $('fimTv').style.display='none';
+  tocar('fim'); setTimeout(()=>falar(venceu ? 'Parabéns! Você escapou do ursinho!' : 'Ufa! O ursinho te pegou, mas foi divertido! Vamos tentar de novo?'), 900);
+  enviar({t:'estado', s:'fim'});
+}
+function desenhaCorrida(W,H){
+  const c = CR; if(!c) return;
+  const hz = H*.36, agora = performance.now(), v = c.t/1000;
+  // céu e chão
+  let g = cx.createLinearGradient(0,0,0,hz); g.addColorStop(0,'#7fd4ff'); g.addColorStop(1,'#d9f5c4'); cx.fillStyle = g; cx.fillRect(0,0,W,hz);
+  g = cx.createLinearGradient(0,hz,0,H); g.addColorStop(0,'#3d9a4a'); g.addColorStop(1,'#1f6b2c'); cx.fillStyle = g; cx.fillRect(0,hz,W,H-hz);
+  cx.font = (H*.1)+'px serif'; cx.textAlign='center'; cx.textBaseline='middle'; cx.fillText('☁️', ((v*20)%(W+200))-100, H*.1); cx.fillText('☁️', ((v*12+W*.5)%(W+200))-100, H*.2);
+  // trilha em perspectiva
+  const xl = (p,k) => W/2 + k*(.08+.62*p)*W*.5, yp = p => hz + (H*.93-hz)*Math.pow(p,1.35);
+  cx.fillStyle = '#c9a36b'; cx.beginPath(); cx.moveTo(xl(0,-1),yp(0)); cx.lineTo(xl(0,1),yp(0)); cx.lineTo(xl(1,1),yp(1)); cx.lineTo(xl(1,-1),yp(1)); cx.fill();
+  cx.strokeStyle = '#ffffff66'; cx.lineWidth = 4; cx.setLineDash([22,22]); cx.lineDashOffset = -(v*400)%44;
+  [-1/3,1/3].forEach(k => { cx.beginPath(); cx.moveTo(xl(0,k),yp(0)); cx.lineTo(xl(1,k),yp(1)); cx.stroke(); }); cx.setLineDash([]);
+  // árvores dos lados (passando)
+  for(let i=0;i<8;i++){
+    const p = ((i/8) + v*.35) % 1, sz = H*(.05+.35*p), off = (.08+.62*p)*W*.5*1.45 + sz*.3;
+    cx.font = sz+'px serif';
+    cx.fillText('🌲', W/2 - off, yp(p)); cx.fillText('🌳', W/2 + off, yp((p+.06)%1));
+  }
+  // objetos, do mais longe ao mais perto
+  const lx = (lane,p) => W/2 + (lane-1)*(.08+.62*p)*W*.5*.66;
+  [...c.objs].sort((a,b)=>b.z-a.z).forEach(o => {
+    const p = 1 - Math.max(0,o.z), sz = H*(.06+.3*p), x = lx(o.lane,p), y = yp(p);
+    if(o.feito && o.tipo==='alvo') return;
+    cx.font = sz+'px serif';
+    if(o.tipo==='pedra') cx.fillText('🪨', x, y - sz*.3);
+    else if(o.tipo==='galho'){ cx.fillStyle='#5b3a1a'; cx.fillRect(W/2-(.08+.62*p)*W*.25, y - sz*1.25, (.08+.62*p)*W*.5, sz*.18); cx.fillText('🌿', W/2-(.08+.62*p)*W*.17, y - sz*1.0); cx.fillText('🌿', W/2, y - sz*1.0); cx.fillText('🌿', W/2+(.08+.62*p)*W*.17, y - sz*1.0); }
+    else { cx.fillText('🎯', x, y - sz*.9); cx.font = (sz*.45)+'px system-ui'; cx.fillText(o.lado==='D' ? '✋ direita' : 'esquerda ✋', x, y - sz*1.45); }
+  });
+  // urso perseguidor
+  const us = H*(.13 + .22*c.urso), bob = Math.sin(v*9)*H*.008;
+  cx.font = us+'px serif'; cx.fillText('🐻', W/2 + Math.sin(v*2)*W*.02, H*.9 - us*.1 + bob);
+  // jogador
+  const px = lx(c.lane,1), ps = H*.2 * (c.abaixado ? .72 : 1), tr = Math.max(0, 1 - (agora - c.tPulo)/450);
+  const sh = agora < c.shake ? Math.sin(agora*.08)*W*.012 : 0;
+  cx.font = ps+'px serif'; cx.fillText('🏃', px + sh, H*.76 - (c.pulando ? Math.sin(tr*Math.PI)*H*.16 : 0) + (c.abaixado ? ps*.18 : 0));
+  // HUD
+  cx.font = (H*.06)+'px system-ui'; cx.textAlign='left'; cx.fillStyle='#fff';
+  cx.fillText('❤️'.repeat(Math.max(0,c.vidas)) + '🖤'.repeat(Math.max(0,3-c.vidas)), W*.03, H*.07);
+  cx.textAlign='right'; cx.fillText('⭐ '+c.pontos, W*.97, H*.07);
+  cx.fillStyle='#00000055'; cx.fillRect(W*.3, H*.045, W*.4, H*.022); cx.fillStyle='#ffd93d'; cx.fillRect(W*.3, H*.045, W*.4*Math.min(1,c.t/c.dur), H*.022);
+  cx.textAlign='center'; cx.font = (H*.05)+'px serif'; cx.fillText('🏁', W*.72, H*.058);
+  if(!c.base){ cx.font = 'bold '+(H*.07)+'px system-ui'; cx.fillStyle='#fff'; cx.strokeStyle='#000'; cx.lineWidth=6; const t = 'Fique parado no meio… já vamos correr!'; cx.strokeText(t, W/2, H*.5); cx.fillText(t, W/2, H*.5); }
+  else if(agora - c.msgT < 700){ cx.font = 'bold '+(H*.1)+'px system-ui'; cx.fillStyle='#ffd93d'; cx.strokeStyle='#000'; cx.lineWidth=8; cx.strokeText(c.msgTxt, W/2, H*.3); cx.fillText(c.msgTxt, W/2, H*.3); }
 }
 
 /* ---------- Modo Aventura: Floresta Encantada ---------- */
@@ -581,8 +710,9 @@ function quadro(){
     if(fase==='ajuste' && ajuste) ajusteTick();
     else if(fase==='jogo') jogoTick();
     else if(fase==='fim' || fase==='mapa') fimTick();
-  } else if(fase==='jogo' || fase==='ajuste'){
-    $('aviso').textContent = '📱 Perdi o sinal do celular…'; if(estado) estado.ult = performance.now();
+    else if(fase==='corrida') corridaTick();
+  } else if(fase==='jogo' || fase==='ajuste' || fase==='corrida'){
+    $('aviso').textContent = '📱 Perdi o sinal do celular…'; if(estado) estado.ult = performance.now(); if(CR) CR.ult = performance.now();
   }
   desenhaCena();
 }
@@ -606,7 +736,7 @@ function aoAbrir(){
 }
 function aoDados(d){
   if(d.t === 'q'){ const ps = d.ps || [d.p]; ultimo = { w:d.w, h:d.h, ps:ps.map(p => p ? p.map(a=>({x:a[0],y:a[1],visibility:a[2]})) : null) }; ultimoT = performance.now(); }
-  else if(d.t === 'iniciar'){ if(!emJogo()) comecar(d.nivel, d.jogadores, d.modo, d.aventura); }
+  else if(d.t === 'iniciar'){ if(!emJogo()) comecar(d.nivel, d.jogadores, d.modo, d.aventura, d.corrida); }
   else if(d.t === 'pular'){ concluirAjuste(true); }
 }
 function aoFechar(){
@@ -675,7 +805,7 @@ if(SOLO){
   Som.pronto();
 } else criaPeer();
 addEventListener('click', ()=>Som.pronto());
-addEventListener('keydown', e => { Som.pronto(); if(e.key==='Enter' && conn && conn.open){ if(fase==='ajuste') concluirAjuste(true); else if(fase==='mapa') aoGesto(); else if(fase==='fim') aoGesto(); else if(!emJogo()) comecar(NIVEL, NJ, MODO, AVENTURA); } });
+addEventListener('keydown', e => { Som.pronto(); if(e.key==='Enter' && conn && conn.open){ if(fase==='ajuste') concluirAjuste(true); else if(fase==='mapa') aoGesto(); else if(fase==='fim') aoGesto(); else if(!emJogo()) comecar(NIVEL, NJ, MODO, AVENTURA, CORRIDA); } });
 </script>
 </body>
 </html>
