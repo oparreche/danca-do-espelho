@@ -21,7 +21,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#1b1464;color:#fff;fon
 .tempo i{display:block;height:100%;width:100%;background:#ff7a59}
 #msg{position:fixed;left:0;right:0;top:42%;text-align:center;font-size:12vh;font-weight:900;text-shadow:0 .5vh 2vh #000;opacity:0;transition:opacity .2s,transform .2s;transform:scale(.7)}
 #msg.on{opacity:1;transform:scale(1)}
-#aviso{position:fixed;left:0;right:0;bottom:4vh;text-align:center;font-size:3.6vh;font-weight:800;text-shadow:0 2px 6px #000}
+#aviso{position:fixed;left:0;right:0;bottom:4vh;text-align:center;font-size:4.2vh;font-weight:800;text-shadow:0 2px 6px #000}
 .tela{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2.5vh;text-align:center;padding:3vh;background:radial-gradient(circle at 50% 20%,#4b3bd6,#1b1464 70%)}
 .tela h1{font-size:9vh;margin:0}
 .tela p{margin:0;font-size:3.4vh;max-width:70vw;opacity:.95}
@@ -35,11 +35,17 @@ html,body{margin:0;height:100%;overflow:hidden;background:#1b1464;color:#fff;fon
 </head>
 <body>
 <canvas id="cv"></canvas>
-<div class="top" id="top" style="display:none"><span id="pontos">⭐ 0</span><span id="rodada">1/10</span></div>
+<div class="top" id="top" style="display:none"><span id="pontos">⭐ 0</span><span id="rodada">1/10</span><span id="pontos2"></span></div>
 <div class="card" id="card">
   <canvas id="fig" width="240" height="300"></canvas>
   <div class="nome" id="nome">...</div>
   <div class="bar"><i id="hold"></i></div>
+  <div class="bar"><i id="hold2"></i></div>
+</div>
+<div class="card" id="ajuste" style="display:none;border-color:#4da6ff">
+  <div class="nome" style="color:#fff">Posicione-se</div>
+  <div id="ajLinhas" style="font-size:2.6vh;margin-top:1.5vh;text-align:left;line-height:1.6"></div>
+  <div class="bar"><i id="ajBar"></i></div>
 </div>
 <div id="msg"></div>
 <div id="aviso"></div>
@@ -176,123 +182,247 @@ function desenhaBoneco(pose){
 
 /* ---------- Esqueleto na TV (imagem de espelho) ---------- */
 const LIGACOES = [[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],[23,25],[25,27],[24,26],[26,28]];
+const CORES = ['#4da6ff','#ff9f43'];
 let ultimo = null, ultimoT = 0;
+let fase = 'espera', NJ = 1, estado = null, jogadores = [], ajuste = null;
+const emJogo = () => fase==='jogo' || fase==='ajuste' || fase==='contagem';
 
-function desenhaCena(ok){
+let RODADAS = 10, TEMPO_RODADA = 7000, HOLD = 500, NIVEL = 2;
+const NIVEIS = {
+  1:{nome:'Fácil',    rodadas:8,  tempo:9000, hold:400},
+  2:{nome:'Médio',    rodadas:10, tempo:7000, hold:500},
+  3:{nome:'Difícil',  rodadas:12, tempo:5000, hold:600},
+};
+
+/* ---------- Desenho ---------- */
+function zonaDe(i){ return NJ===1 ? [.25,.75] : (i===0 ? [.05,.5] : [.5,.95]); }
+function desenhaCena(){
   const W = cv.width, H = cv.height;
   const g = cx.createRadialGradient(W/2,H*.3,H*.1,W/2,H/2,H);
   g.addColorStop(0,'#3a2fb8'); g.addColorStop(1,'#120c4a');
   cx.fillStyle = g; cx.fillRect(0,0,W,H);
-  if(!ultimo) return;
+  if(!ultimo || !(emJogo())) return;
   const ar = ultimo.w / ultimo.h;
-  let ch = H*.88, cw = ch*ar; if(cw > W*.6){ cw = W*.6; ch = cw/ar; }
-  const x0 = (W-cw)/2 + (estado && estado.pose ? W*.06 : 0), y0 = H*.08;
-  cx.fillStyle='#ffffff10'; cx.strokeStyle='#ffffff30'; cx.lineWidth=3;
+  let ch = H*.88, cw = ch*ar; const lim = ar>1 ? W*.68 : W*.5; if(cw > lim){ cw = lim; ch = cw/ar; }
+  const x0 = (W-cw)/2 + W*.09, y0 = H*.08 + (H*.88-ch)/2;
+  cx.fillStyle='#ffffff10'; cx.strokeStyle='#ffffff30'; cx.lineWidth=3; cx.setLineDash([]);
   cx.beginPath(); cx.roundRect(x0,y0,cw,ch,24); cx.fill(); cx.stroke();
-  const p = ultimo.p;
-  const P = i => ({ x:x0 + (1-p[i].x)*cw, y:y0 + p[i].y*ch, v:p[i].visibility });
-  const cor = ok ? '#4cd964' : '#ffffff', cor2 = ok ? '#4cd964' : '#ffd93d';
-  cx.lineCap='round'; cx.lineWidth = Math.max(8, cw/38); cx.strokeStyle = cor;
-  LIGACOES.forEach(([a,b])=>{ if(p[a].visibility>.3 && p[b].visibility>.3){ const A=P(a),B=P(b); cx.beginPath(); cx.moveTo(A.x,A.y); cx.lineTo(B.x,B.y); cx.stroke(); } });
-  // cabeça
-  if(p[0].visibility>.3){
-    const N = P(0), sw = Math.max(.05, dist(p[11],p[12]))*cw;
-    cx.fillStyle = cor; cx.beginPath(); cx.arc(N.x, N.y, sw*.42, 0, 7); cx.fill();
+  if(fase==='ajuste' && ajuste){
+    cx.lineWidth = 5; cx.setLineDash([22,14]);
+    for(let i=0;i<NJ;i++){
+      const [a,b] = zonaDe(i);
+      cx.strokeStyle = ajuste.ok[i] ? '#4cd964' : (NJ>1 ? CORES[i] : '#ffd93d');
+      cx.beginPath(); cx.roundRect(x0+a*cw+8, y0+.03*ch, (b-a)*cw-16, ch*.94, 30); cx.stroke();
+      if(NJ>1){ cx.setLineDash([]); cx.fillStyle = cx.strokeStyle; cx.font = `900 ${Math.round(ch*.05)}px system-ui`; cx.textAlign='center';
+        cx.fillText('Jogador '+(i+1), x0+(a+b)/2*cw, y0+ch*.97); cx.setLineDash([22,14]); }
+    }
+    cx.setLineDash([]);
   }
-  cx.fillStyle = cor2;
-  [13,14,15,16,25,26,27,28].forEach(i=>{ if(p[i].visibility>.3){ const q=P(i); cx.beginPath(); cx.arc(q.x,q.y,Math.max(8,cw/30),0,7); cx.fill(); } });
+  for(let i=0;i<NJ;i++){
+    const p = ultimo.ps[i]; if(!p) continue;
+    const j = jogadores[i];
+    const okA = fase==='ajuste' ? (ajuste && ajuste.ok[i]) : (j && (j.ok || j.feito));
+    const base = NJ>1 ? CORES[i] : '#ffffff';
+    const cor = okA ? '#4cd964' : base, cor2 = okA ? '#4cd964' : (NJ>1 ? CORES[i] : '#ffd93d');
+    const P = k => ({ x:x0 + (1-p[k].x)*cw, y:y0 + p[k].y*ch });
+    cx.lineCap='round'; cx.lineWidth = Math.max(8, cw/38); cx.strokeStyle = cor;
+    LIGACOES.forEach(([a,b])=>{ if(p[a].visibility>.3 && p[b].visibility>.3){ const A=P(a),B=P(b); cx.beginPath(); cx.moveTo(A.x,A.y); cx.lineTo(B.x,B.y); cx.stroke(); } });
+    let rc = 0, N = null;
+    if(p[0].visibility>.3){
+      N = P(0); rc = Math.max(.05, dist(p[11],p[12]))*cw*.42;
+      cx.fillStyle = cor; cx.beginPath(); cx.arc(N.x, N.y, rc, 0, 7); cx.fill();
+    }
+    cx.fillStyle = cor2;
+    [13,14,15,16,25,26,27,28].forEach(k=>{ if(p[k].visibility>.3){ const q=P(k); cx.beginPath(); cx.arc(q.x,q.y,Math.max(8,cw/30),0,7); cx.fill(); } });
+    if(N && NJ>1){
+      cx.textAlign='center'; cx.font = `900 ${Math.round(Math.max(22, rc*1.1))}px system-ui`;
+      cx.fillStyle = (j && j.feito) ? '#4cd964' : CORES[i];
+      cx.fillText((j && j.feito) ? '✔' : 'J'+(i+1), N.x, N.y - rc - 10);
+    }
+  }
+}
+
+/* ---------- Ajuste de posição ---------- */
+const DICAS = {
+  falta:['📷 Fique na frente da câmera','Fique na frente da câmera!'],
+  tras:['↔ Dê um passo para trás: preciso ver a cabeça e os pés','Dê um passo para trás, para a câmera ver seus pés.'],
+  frente:['↕ Chegue um pouquinho mais perto','Chegue um pouquinho mais perto.'],
+  meio:['🎯 Fique no meio da tela','Fique no meio da tela.'],
+  esq:['⬅ Jogador 1: fique do lado esquerdo','Jogador um, fique do lado esquerdo.'],
+  dir:['➡ Jogador 2: fique do lado direito','Jogador dois, fique do lado direito.'],
+  outro:['👥 Falta o outro jogador aparecer','Estou vendo só uma pessoa. Falta o outro jogador.'],
+};
+function avalia(p, i){
+  const r = { cab:false, pes:false, pos:false, ok:false, dica:'falta' };
+  if(!p || !vis(p,11,12)){ return r; }
+  r.cab = p[0].visibility>.3 && p[0].y>.02;
+  r.pes = vis(p,27,28) && p[27].y<.985 && p[28].y<.985;
+  const sx = 1 - (p[11].x+p[12].x)/2, [a,b] = zonaDe(i);
+  const m = (b-a)*.12; r.pos = sx>=a+m && sx<=b-m;
+  const altura = r.cab && r.pes ? ((p[27].y+p[28].y)/2 - p[0].y) : 1;
+  if(!r.cab || !r.pes) r.dica = 'tras';
+  else if(altura < .42) r.dica = 'frente';
+  else if(!r.pos) r.dica = NJ===1 ? 'meio' : (i===0 ? 'esq' : 'dir');
+  else { r.dica = null; r.ok = true; }
+  return r;
+}
+function ajusteTick(){
+  const a = ajuste, agora = performance.now();
+  let todos = true, dica = null; const linhas = [];
+  const presentes = ultimo.ps.slice(0,NJ).filter(Boolean).length;
+  for(let i=0;i<NJ;i++){
+    const r = avalia(ultimo.ps[i], i); a.ok[i] = r.ok;
+    if(!r.ok){ todos = false; if(!dica) dica = (!ultimo.ps[i] && NJ>1 && presentes>0) ? 'outro' : r.dica; }
+    linhas.push((NJ>1 ? '<b style="color:'+CORES[i]+'">Jogador '+(i+1)+'</b><br>' : '') +
+      (r.cab?'✅':'⬜')+' Cabeça &nbsp; '+(r.pes?'✅':'⬜')+' Pés &nbsp; '+(r.ok?'✅':'⬜')+' Lugar');
+  }
+  $('ajLinhas').innerHTML = linhas.join('<hr style="opacity:.2">');
+  $('aviso').textContent = dica ? DICAS[dica][0] : '✅ Perfeito! Fique assim…';
+  if(todos){
+    if(!a.okDesde) a.okDesde = agora;
+    const prog = Math.min(1,(agora-a.okDesde)/1500); $('ajBar').style.width = (prog*100)+'%';
+    if(prog >= 1) concluirAjuste();
+  } else {
+    a.okDesde = 0; $('ajBar').style.width = '0';
+    if(dica && agora-ultFala > 3500 && (dica !== a.ultDica || agora-a.ultDicaT > 8000)){ a.ultDica = dica; a.ultDicaT = agora; falar(DICAS[dica][1]); }
+  }
+}
+function comecar(nivel, nj){
+  NIVEL = NIVEIS[nivel] ? nivel : NIVEL; NJ = nj===2 ? 2 : 1;
+  ['espera','pronto','fim'].forEach(i=>$(i).style.display='none');
+  $('top').style.display='none'; $('card').style.display='none'; $('tempoBox').style.display='none';
+  jogadores = []; ajuste = { ok:[false,false], okDesde:0, ultDica:null, ultDicaT:0 };
+  fase = 'ajuste'; $('ajuste').style.display = 'block'; $('ajBar').style.width='0'; $('aviso').textContent='';
+  falar(NJ===1 ? 'Vamos ajustar a posição. Fique de pé no meio da tela, de frente para a câmera.' : 'Vamos ajustar a posição. O jogador um fica do lado esquerdo, e o jogador dois do lado direito.');
+  enviar({t:'estado', s:'ajustando'});
+}
+function concluirAjuste(pulou){
+  if(fase !== 'ajuste') return;
+  fase = 'contagem'; $('ajuste').style.display='none'; $('aviso').textContent='';
+  tocar('acerto'); if(!pulou) falar('Perfeito! Vamos começar!');
+  setTimeout(contagem, pulou ? 300 : 1900);
+}
+function contagem(){
+  if(fase !== 'contagem') return;
+  const seq = [['3','Três!'],['2','Dois!'],['1','Um!'],['Já! 🎉',null]]; let k = 0;
+  const passo = () => {
+    if(fase !== 'contagem') return;
+    const [n,v] = seq[k]; msg(n, 900); tocar('tick'); if(v) falar(v);
+    k++; if(k < seq.length) setTimeout(passo, 1000); else setTimeout(iniciaJogo, 700);
+  };
+  passo();
 }
 
 /* ---------- Jogo ---------- */
-let RODADAS = 10, TEMPO_RODADA = 7000, HOLD = 500, NIVEL = 2;
-const NIVEIS = {
-  1:{nome:'Fácil',    estrelas:'⭐',     rodadas:8,  tempo:9000, hold:400},
-  2:{nome:'Médio',    estrelas:'⭐⭐',   rodadas:10, tempo:7000, hold:500},
-  3:{nome:'Difícil',  estrelas:'⭐⭐⭐', rodadas:12, tempo:5000, hold:600},
-};
-let estado = null, jogando = false;
-const filaHist = [];
-
-function novoJogo(nivel){
-  NIVEL = NIVEIS[nivel] ? nivel : NIVEL;
+function placar(){
+  if(NJ===1){ $('pontos').textContent = '⭐ '+jogadores[0].pontos+' · '+NIVEIS[NIVEL].nome; $('pontos2').textContent=''; }
+  else { $('pontos').textContent = '🔵 '+jogadores[0].pontos; $('pontos2').textContent = '🟠 '+jogadores[1].pontos; }
+}
+function iniciaJogo(){
   const cfg = NIVEIS[NIVEL]; RODADAS = cfg.rodadas; TEMPO_RODADA = cfg.tempo; HOLD = cfg.hold;
-  const pool = POSES.filter(p => p.n <= NIVEL);
-  const ordem = [];
+  const pool = POSES.filter(p => p.n <= NIVEL), ordem = [];
   while(ordem.length < RODADAS){
     [...pool].sort(()=>Math.random()-.5).forEach(p=>{ if(ordem.length<RODADAS && p !== ordem[ordem.length-1]) ordem.push(p); });
   }
-  estado = { ordem, i:-1, pontos:0, acertos:0, ult:performance.now() };
-  ['espera','pronto','fim'].forEach(i=>$(i).style.display='none');
+  jogadores = Array.from({length:NJ}, () => ({ pontos:0, acertos:0, hold:0, feito:false, ok:false, hist:[], pulou:false, palmasAbriu:false }));
+  estado = { ordem, i:-1, ult:performance.now() };
+  fase = 'jogo';
   $('top').style.display='flex'; $('card').style.display='block'; $('tempoBox').style.display='block';
-  $('pontos').textContent='⭐ 0 · '+cfg.nome;
-  jogando = true; msg('Vamos lá! 🎶',1200); tocar('inicio'); musica(true); falar('Vamos dançar! Fique de pé, bem na frente da câmera, e imite a pose!'); proxima(); if(estado) estado.iniRodada = performance.now()+3500;
+  $('hold2').parentElement.style.display = NJ===2 ? 'block' : 'none';
+  $('hold').style.background = NJ===2 ? CORES[0] : '#4cd964'; $('hold2').style.background = CORES[1];
+  placar(); musica(true); proxima();
   enviar({t:'estado', s:'jogando'});
 }
 function proxima(){
   const s = estado; s.i++;
   if(s.i >= RODADAS) return terminar();
   const pose = s.ordem[s.i];
-  Object.assign(s, { pose, hold:0, iniRodada:performance.now(), fimRodadaAte:0, pulou:false, palmasAbriu:false });
-  filaHist.length = 0;
-  $('nome').textContent = pose.nome; $('rodada').textContent = (s.i+1)+'/'+RODADAS; $('hold').style.width='0';
+  Object.assign(s, { pose, iniRodada:performance.now(), fimRodadaAte:0, metade:false, alguemFez:false });
+  jogadores.forEach(j => Object.assign(j, { hold:0, feito:false, ok:false, hist:[], pulou:false, palmasAbriu:false }));
+  $('nome').textContent = pose.nome; $('rodada').textContent = (s.i+1)+'/'+RODADAS;
+  $('hold').style.width='0'; $('hold2').style.width='0';
   desenhaBoneco(pose);
-  setTimeout(()=>{ if(jogando && estado===s && s.pose===pose && !s.fimRodadaAte) falar(FALA[pose.id]); }, s.i===0 ? 3500 : 700);
-  s.metade = false;
+  setTimeout(()=>{ if(fase==='jogo' && estado===s && s.pose===pose && !s.fimRodadaAte) falar(FALA[pose.id]); }, s.i===0 ? 600 : 700);
 }
 function msg(t, ms=900){ const m=$('msg'); m.textContent=t; m.classList.add('on'); clearTimeout(msg.t); msg.t=setTimeout(()=>m.classList.remove('on'),ms); }
 function terminar(){
-  const s = estado; jogando = false;
+  fase = 'fim';
   $('top').style.display='none'; $('card').style.display='none'; $('tempoBox').style.display='none'; $('aviso').textContent='';
-  const pct = s.acertos/RODADAS, n = pct>=.8?3: pct>=.5?2: pct>0?1:0;
-  $('estrelas').textContent = '⭐'.repeat(n)+'☆'.repeat(3-n);
-  $('fimTitulo').textContent = n===3?'Incrível! 🎉': n===2?'Muito bem! 👏':'Boa tentativa! 💪';
-  $('fimTexto').textContent = `Nível ${NIVEIS[NIVEL].nome} · acertou ${s.acertos} de ${RODADAS} poses · ${s.pontos} pontos`;
-  $('fim').style.display='flex';
-  musica(false); tocar('fim'); falar(n===3?'Incrível! Você é uma estrela!':n===2?'Muito bem! Você dançou demais!':'Boa tentativa! Vamos de novo?'); enviar({t:'estado',s:'fim'});
-}
-
-function atualiza(p){
-  const s = estado, agora = performance.now(), dt = Math.min(100, agora - s.ult); s.ult = agora;
-  if(!s.pose) return false;
-  if(s.fimRodadaAte){ if(agora >= s.fimRodadaAte) proxima(); return false; }
-  const sw = Math.max(.05, dist(p[11],p[12]));
-  if(!vis(p,11,12)){ $('aviso').textContent='📷 Mostre o corpo para a câmera'; if(performance.now()-ultFala > 6000) falar('Fique na frente da câmera!'); return false; }
-  const corpoOk = vis(p,23,24,25,26,27,28);
-  $('aviso').textContent = (s.pose.corpo && !corpoOk) ? '↔ Afaste-se para a câmera ver as pernas' : '';
-  if(s.pose.corpo && !corpoOk && performance.now()-ultFala > 6000) falar('Dê um passo para trás, para a câmera ver seus pés.');
-  if(s.pose.pulo && vis(p,23,24)){
-    const y = (p[23].y+p[24].y)/2;
-    filaHist.push([agora,y]); while(filaHist.length && agora-filaHist[0][0] > 1200) filaHist.shift();
-    if(Math.max(...filaHist.map(h=>h[1])) - y > .55*sw) s.pulou = true;
+  let fala;
+  if(NJ===1){
+    const j = jogadores[0], pct = j.acertos/RODADAS, n = pct>=.8?3: pct>=.5?2: pct>0?1:0;
+    $('estrelas').textContent = '⭐'.repeat(n)+'☆'.repeat(3-n);
+    $('fimTitulo').textContent = n===3?'Incrível! 🎉': n===2?'Muito bem! 👏':'Boa tentativa! 💪';
+    $('fimTexto').textContent = `Nível ${NIVEIS[NIVEL].nome} · acertou ${j.acertos} de ${RODADAS} poses · ${j.pontos} pontos`;
+    fala = n===3?'Incrível! Você é uma estrela!':n===2?'Muito bem! Você dançou demais!':'Boa tentativa! Vamos de novo?';
+  } else {
+    const [a,b] = jogadores;
+    $('estrelas').textContent = `🔵 ${a.pontos}  ×  ${b.pontos} 🟠`;
+    if(a.pontos === b.pontos){ $('fimTitulo').textContent = 'Empate! 🤝'; fala = 'Deu empate! Vocês dois dançaram demais!'; }
+    else { const v = a.pontos > b.pontos ? 1 : 2; $('fimTitulo').textContent = `Jogador ${v} venceu! 🏆`; fala = v===1 ? 'Jogador um venceu! Parabéns!' : 'Jogador dois venceu! Parabéns!'; }
+    $('fimTexto').textContent = `Nível ${NIVEIS[NIVEL].nome} · acertos: Jogador 1 = ${a.acertos}/${RODADAS} · Jogador 2 = ${b.acertos}/${RODADAS}`;
   }
-  let ok;
-  if(s.pose.palmas){
-    const d = vis(p,15,16) ? dist(p[15],p[16]) : 9;
-    if(d > .9*sw) s.palmasAbriu = true;
-    ok = d < .55*sw && s.palmasAbriu;
-  } else ok = s.pose.teste(p, sw, { pulou:s.pulou });
-  const instant = s.pose.pulo || s.pose.palmas;
-  if(ok) s.hold += dt; else s.hold = Math.max(0, s.hold - dt*1.5);
-  $('hold').style.width = ((instant ? (ok?1:0) : Math.min(1, s.hold/HOLD))*100)+'%';
-  const restante = Math.min(1, Math.max(0, 1 - (agora - s.iniRodada)/TEMPO_RODADA));
-  $('tempo').style.width = (restante*100)+'%';
-  if(!s.metade && restante < .45 && !s.fimRodadaAte){ s.metade = true; falar(FALA[s.pose.id]); }
-  if(s.hold >= (instant ? 1 : HOLD)){
-    s.pontos += 100 + Math.round(50*restante); s.acertos++;
-    $('pontos').textContent = '⭐ '+s.pontos+' · '+NIVEIS[NIVEL].nome;
-    msg(['Muito bem! 🎉','Isso! 👏','Show! 🌟','Perfeito! 💃'][Math.floor(Math.random()*4)]);
-    tocar('acerto'); falar(ELOGIOS[Math.floor(Math.random()*ELOGIOS.length)]); s.fimRodadaAte = agora+1100;
-  } else if(restante <= 0){ msg('Quase! 😊'); tocar('erro'); s.fimRodadaAte = agora+900; }
-  return ok;
+  $('fim').style.display='flex';
+  musica(false); tocar('fim'); setTimeout(()=>falar(fala), 900); enviar({t:'estado',s:'fim'});
 }
 
-let ok = false;
+function jogoTick(){
+  const s = estado, agora = performance.now(), dt = Math.min(100, agora - s.ult); s.ult = agora;
+  if(!s.pose) return;
+  if(s.fimRodadaAte){ if(agora >= s.fimRodadaAte) proxima(); return; }
+  const restante = Math.min(1, Math.max(0, 1 - (agora - s.iniRodada)/TEMPO_RODADA));
+  const avisos = []; let precisaAfastar = false;
+  jogadores.forEach((j,i) => {
+    const p = ultimo.ps[i]; j.ok = false;
+    if(!p || !vis(p,11,12)){ avisos.push(NJ>1 ? `📷 Jogador ${i+1} fora da câmera` : '📷 Mostre o corpo para a câmera'); return; }
+    if(j.feito){ j.ok = true; return; }
+    const sw = Math.max(.05, dist(p[11],p[12]));
+    if(s.pose.corpo && !vis(p,23,24,25,26,27,28)){ avisos.push('↔ Afaste-se para a câmera ver as pernas'); precisaAfastar = true; }
+    if(s.pose.pulo && vis(p,23,24)){
+      const y = (p[23].y+p[24].y)/2;
+      j.hist.push([agora,y]); while(j.hist.length && agora-j.hist[0][0] > 1200) j.hist.shift();
+      if(Math.max(...j.hist.map(h=>h[1])) - y > .55*sw) j.pulou = true;
+    }
+    let ok;
+    if(s.pose.palmas){
+      const d = vis(p,15,16) ? dist(p[15],p[16]) : 9;
+      if(d > .9*sw) j.palmasAbriu = true;
+      ok = d < .55*sw && j.palmasAbriu;
+    } else ok = s.pose.teste(p, sw, { pulou:j.pulou });
+    j.ok = !!ok;
+    const instant = s.pose.pulo || s.pose.palmas;
+    if(ok) j.hold += dt; else j.hold = Math.max(0, j.hold - dt*1.5);
+    $(i ? 'hold2' : 'hold').style.width = ((instant ? (ok?1:0) : Math.min(1, j.hold/HOLD))*100)+'%';
+    if(j.hold >= (instant ? 1 : HOLD)){
+      j.feito = true; j.pontos += 100 + Math.round(50*restante); j.acertos++; placar();
+      $(i ? 'hold2' : 'hold').style.width = '100%';
+      if(NJ===1) msg(['Muito bem! 🎉','Isso! 👏','Show! 🌟','Perfeito! 💃'][Math.floor(Math.random()*4)]);
+      else msg(`Jogador ${i+1} acertou! 🎉`, 1000);
+      tocar('acerto');
+      if(!s.alguemFez){ s.alguemFez = true; setTimeout(()=>falar(ELOGIOS[Math.floor(Math.random()*ELOGIOS.length)]), 350); }
+    }
+  });
+  $('aviso').textContent = avisos[0] || '';
+  if(avisos.length && agora-ultFala > 7000) falar(precisaAfastar ? DICAS.tras[1] : DICAS.falta[1]);
+  $('tempo').style.width = (restante*100)+'%';
+  if(!s.metade && restante < .45 && !jogadores.every(j=>j.feito)){ s.metade = true; falar(FALA[s.pose.id]); }
+  if(jogadores.every(j=>j.feito)) s.fimRodadaAte = agora + 1100;
+  else if(restante <= 0){
+    if(!jogadores.some(j=>j.feito)){ msg('Quase! 😊'); tocar('erro'); }
+    s.fimRodadaAte = agora + 900;
+  }
+}
+
 function quadro(){
   requestAnimationFrame(quadro);
   const velho = performance.now() - ultimoT > 1500;
-  if(jogando && ultimo && !velho){ ok = !!atualiza(ultimo.p); }
-  else if(jogando && velho){ $('aviso').textContent = '📱 Perdi o sinal do celular…'; if(estado) estado.ult = performance.now(); ok=false; }
-  desenhaCena(ok);
+  if(ultimo && !velho){
+    if(fase==='ajuste' && ajuste) ajusteTick();
+    else if(fase==='jogo') jogoTick();
+  } else if(fase==='jogo' || fase==='ajuste'){
+    $('aviso').textContent = '📱 Perdi o sinal do celular…'; if(estado) estado.ult = performance.now();
+  }
+  desenhaCena();
 }
 quadro();
 
@@ -314,19 +444,20 @@ function criaPeer(){
   peer.on('error', e => { if(e.type==='unavailable-id'){ peer.destroy(); criaPeer(); } else { $('instr').textContent='Erro de rede: '+e.type; } });
   peer.on('connection', c => {
     conn = c;
-    c.on('open', () => { Som.pronto(); enviar({t:'cap', som:Som.soando(), voz:Som.vozOk()}); if(!jogando){ ['espera','fim'].forEach(i=>$(i).style.display='none'); $('pronto').style.display='flex'; } enviar({t:'estado', s: jogando?'jogando':'pronto'}); if(!jogando) setTimeout(()=>falar('Celular conectado! Aperte jogar no celular.'),400); });
+    c.on('open', () => { Som.pronto(); enviar({t:'cap', som:Som.soando(), voz:Som.vozOk()}); if(!emJogo()){ ['espera','fim'].forEach(i=>$(i).style.display='none'); $('pronto').style.display='flex'; fase='pronto'; } enviar({t:'estado', s: fase==='jogo'?'jogando':fase==='ajuste'?'ajustando':'pronto'}); if(fase==='pronto') setTimeout(()=>falar('Celular conectado! Aperte jogar no celular.'),400); });
     c.on('data', d => {
-      if(d.t === 'q'){ ultimo = { w:d.w, h:d.h, p:d.p.map(a=>({x:a[0],y:a[1],visibility:a[2]})) }; ultimoT = performance.now(); }
-      else if(d.t === 'iniciar'){ novoJogo(d.nivel); }
+      if(d.t === 'q'){ const ps = d.ps || [d.p]; ultimo = { w:d.w, h:d.h, ps:ps.map(p => p ? p.map(a=>({x:a[0],y:a[1],visibility:a[2]})) : null) }; ultimoT = performance.now(); }
+      else if(d.t === 'iniciar'){ if(!emJogo()) comecar(d.nivel, d.jogadores); }
+      else if(d.t === 'pular'){ concluirAjuste(true); }
     });
-    c.on('close', () => { if(!jogando){ $('pronto').style.display='none'; $('fim').style.display='none'; $('espera').style.display='flex'; } });
+    c.on('close', () => { if(!emJogo()){ fase='espera'; $('pronto').style.display='none'; $('fim').style.display='none'; $('espera').style.display='flex'; } });
   });
   peer.on('disconnected', () => { try{ peer.reconnect(); }catch(e){} });
 }
 $('urlCel').textContent = location.origin + location.pathname.replace(/tv\.html$/,'') + 'celular.html';
 criaPeer();
 addEventListener('click', ()=>Som.pronto());
-addEventListener('keydown', e => { Som.pronto(); if(e.key==='Enter' && !jogando && conn && conn.open) novoJogo(); });
+addEventListener('keydown', e => { Som.pronto(); if(e.key==='Enter' && conn && conn.open){ if(fase==='ajuste') concluirAjuste(true); else if(!emJogo()) comecar(NIVEL, NJ); } });
 </script>
 </body>
 </html>

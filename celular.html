@@ -38,8 +38,11 @@ button:disabled{opacity:.5}
   <div style="font-size:60px">✅</div>
   <h1 id="tit">Conectado à TV</h1>
   <p id="dica">Apoie o celular em pé (tripé ou estante), de frente para onde ela vai dançar, e afaste-se uns 2 metros. A câmera precisa ver o corpo inteiro.</p>
+  <div class="niveis" id="jogs"><button data-j="1" class="on">🧍 1 jogador</button><button data-j="2">🧍🧍 2 jogadores</button></div>
+  <div id="dicaJ" style="font-size:14px;opacity:.85;display:none">Com 2 jogadores, deixe o celular deitado (horizontal) para caberem os dois.</div>
   <div class="niveis" id="niveis"><button data-n="1">⭐ Fácil</button><button data-n="2" class="on">⭐⭐ Médio</button><button data-n="3">⭐⭐⭐ Difícil</button></div>
   <button id="btnJogar">▶ Jogar</button>
+  <button id="btnPular" class="sec" style="display:none;font-size:18px;padding:10px 22px;background:#ffffff22;color:#fff;box-shadow:none">⏭ Pular ajuste</button>
   <div id="status2"></div>
   <div id="prev"><video id="v" playsinline muted autoplay></video><canvas id="ov"></canvas></div>
 </div>
@@ -101,6 +104,7 @@ function abrirConexao(cod){
         if(d.t==='musica') Som.musica(d.on);
         if(d.t==='estado'){
           const jog = d.s==='jogando';
+          $('btnPular').style.display = d.s==='ajustando' ? 'block' : 'none';
           $('btnJogar').textContent = jog ? '↻ Recomeçar' : (d.s==='fim' ? '↻ Jogar de novo' : '▶ Jogar');
           $('dica').style.display = jog ? 'none' : 'block';
           $('tit').textContent = jog ? 'Jogando…' : (d.s==='fim' ? 'Fim de jogo!' : 'Conectado à TV');
@@ -111,10 +115,16 @@ function abrirConexao(cod){
   });
 }
 
-let nivel = 2;
+let nivel = 2, njog = 2 - 1;
 document.querySelectorAll('#niveis button').forEach(b => b.onclick = () => { nivel = +b.dataset.n; document.querySelectorAll('#niveis button').forEach(x => x.classList.toggle('on', x===b)); });
+document.querySelectorAll('#jogs button').forEach(b => b.onclick = () => {
+  njog = +b.dataset.j; document.querySelectorAll('#jogs button').forEach(x => x.classList.toggle('on', x===b));
+  $('dicaJ').style.display = njog===2 ? 'block' : 'none'; suave = null;
+  try{ landmarker.setOptions({ numPoses: njog }); }catch(e){}
+});
+$('btnPular').onclick = () => { if(conn && conn.open) conn.send({t:'pular'}); };
 $('btnCon').onclick = conectar;
-$('btnJogar').onclick = () => { Som.pronto(); if(conn && conn.open) conn.send({t:'iniciar', nivel:nivel}); };
+$('btnJogar').onclick = () => { Som.pronto(); if(conn && conn.open) conn.send({t:'iniciar', nivel:nivel, jogadores:njog}); };
 
 function loop(){
   if(!rodando) return;
@@ -127,19 +137,28 @@ function loop(){
   if(ov.width !== video.videoWidth){ ov.width = video.videoWidth; ov.height = video.videoHeight; }
   octx.clearRect(0,0,ov.width,ov.height);
   if(r.landmarks && r.landmarks.length){
-    const bruto = r.landmarks[0];
-    // suavização exponencial (reduz tremida; alfa maior = menos atraso)
+    // ordena as pessoas da esquerda para a direita da TV (imagem espelhada: x bruto maior = esquerda)
+    const cxp = L => (L[11].x + L[12].x)/2;
+    let pessoas = [...r.landmarks].sort((a,b) => cxp(b) - cxp(a)).slice(0, njog);
+    const slots = njog === 2 ? [null,null] : [null];
+    if(njog === 2 && pessoas.length === 1){ slots[(1 - cxp(pessoas[0])) < .5 ? 0 : 1] = pessoas[0]; }
+    else pessoas.forEach((L,k) => slots[k] = L);
     const A = .6;
-    if(!suave) suave = bruto.map(q => ({x:q.x, y:q.y, v:q.visibility ?? 1}));
-    else bruto.forEach((q,i) => { const s = suave[i]; s.x += A*(q.x - s.x); s.y += A*(q.y - s.y); s.v = q.visibility ?? 1; });
-    const p = suave.map(q => [Math.round(q.x*1000)/1000, Math.round(q.y*1000)/1000, Math.round(q.v*100)/100]);
-    conn.send({ t:'q', w:video.videoWidth, h:video.videoHeight, p });
-    // esqueleto no preview + checagem de enquadramento
-    octx.lineWidth = Math.max(3, ov.width/120); octx.strokeStyle = '#4cd964'; octx.fillStyle = '#ffd93d'; octx.lineCap='round';
-    LIG.forEach(([a,b]) => { if(suave[a].v>.3 && suave[b].v>.3){ octx.beginPath(); octx.moveTo(suave[a].x*ov.width, suave[a].y*ov.height); octx.lineTo(suave[b].x*ov.width, suave[b].y*ov.height); octx.stroke(); } });
-    const pes = suave[27].v>.3 && suave[28].v>.3 && suave[27].y<.98 && suave[28].y<.98;
-    const cabeca = suave[0].y > .02;
-    $('status2').textContent = !cabeca ? '⬇ Afaste ou incline o celular: a cabeça está cortada' : (!pes ? '↔ Afaste-se: preciso ver os pés' : '✅ Enquadramento bom');
+    if(!suave) suave = slots.map(() => null);
+    const envio = slots.map((L,k) => {
+      if(!L){ suave[k] = null; return null; }
+      if(!suave[k]) suave[k] = L.map(q => ({x:q.x, y:q.y, v:q.visibility ?? 1}));
+      else L.forEach((q,m) => { const s = suave[k][m]; s.x += A*(q.x - s.x); s.y += A*(q.y - s.y); s.v = q.visibility ?? 1; });
+      return suave[k].map(q => [Math.round(q.x*1000)/1000, Math.round(q.y*1000)/1000, Math.round(q.v*100)/100]);
+    });
+    conn.send({ t:'q', w:video.videoWidth, h:video.videoHeight, ps:envio });
+    octx.lineWidth = Math.max(3, ov.width/120); octx.lineCap='round';
+    suave.forEach((S,k) => { if(!S) return;
+      octx.strokeStyle = njog===2 ? (k===0?'#4da6ff':'#ff9f43') : '#4cd964';
+      LIG.forEach(([a,b]) => { if(S[a].v>.3 && S[b].v>.3){ octx.beginPath(); octx.moveTo(S[a].x*ov.width, S[a].y*ov.height); octx.lineTo(S[b].x*ov.width, S[b].y*ov.height); octx.stroke(); } });
+    });
+    const n = envio.filter(Boolean).length;
+    $('status2').textContent = njog===2 ? (n===2 ? '✅ Vendo os 2 jogadores' : (n===1 ? '👀 Vendo só 1 jogador' : 'Não estou vendo ninguém')) : '👀 Vendo você';
   } else { suave = null; $('status2').textContent = 'Não estou vendo ninguém na câmera'; }
 }
 </script>
