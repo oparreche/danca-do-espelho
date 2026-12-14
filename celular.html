@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#1b1464">
 <title>Dança do Espelho - Celular</title>
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-<script src="audio.js?v=1797263394"></script>
+<script src="audio.js?v=1797263798"></script>
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;background:#1b1464;color:#fff;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden}
@@ -40,6 +40,8 @@ button:disabled{opacity:.5}
   <p id="dica">Apoie o celular em pé (tripé ou estante), de frente para onde ela vai dançar, e afaste-se uns 2 metros. A câmera precisa ver o corpo inteiro.</p>
   <div class="niveis" id="jogs"><button data-j="1" class="on">🧍 1 jogador</button><button data-j="2">🧍🧍 2 jogadores</button></div>
   <div id="dicaJ" style="font-size:14px;opacity:.85;display:none">Com 2 jogadores, deixe o celular deitado (horizontal) para caberem os dois.</div>
+  <div class="niveis" id="modos"><button data-m="inteiro" class="on">🧍 Corpo todo</button><button data-m="meio">🧑 Meio corpo (mais perto)</button></div>
+  <div id="dicaM" style="font-size:14px;opacity:.85;display:none">Meio corpo: fique mais perto, só as poses de braços e tronco. Deixe o celular deitado.</div>
   <div class="niveis" id="niveis"><button data-n="1">⭐ Fácil</button><button data-n="2" class="on">⭐⭐ Médio</button><button data-n="3">⭐⭐⭐ Difícil</button></div>
   <button id="btnJogar">▶ Jogar</button>
   <button id="btnPular" class="sec" style="display:none;font-size:18px;padding:10px 22px;background:#ffffff22;color:#fff;box-shadow:none">⏭ Pular ajuste</button>
@@ -76,6 +78,7 @@ async function conectar(){
     $('status').textContent = 'Abrindo a câmera…';
     const stream = await navigator.mediaDevices.getUserMedia({ video:{ facingMode:'user', width:{ideal:1280}, height:{ideal:720} }, audio:false });
     video.srcObject = stream; await video.play();
+    try{ const tr = stream.getVideoTracks()[0], cap = tr.getCapabilities ? tr.getCapabilities() : null; if(cap && cap.zoom) await tr.applyConstraints({ advanced:[{ zoom: cap.zoom.min }] }); }catch(e){}
     $('status').textContent = 'Carregando reconhecimento de movimentos…';
     if(!landmarker) await preparaModelo();
     $('status').textContent = 'Conectando à TV…';
@@ -115,7 +118,8 @@ function abrirConexao(cod){
   });
 }
 
-let nivel = 2, njog = 2 - 1;
+let nivel = 2, njog = 1, modo = 'inteiro';
+document.querySelectorAll('#modos button').forEach(b => b.onclick = () => { modo = b.dataset.m; document.querySelectorAll('#modos button').forEach(x => x.classList.toggle('on', x===b)); $('dicaM').style.display = modo==='meio' ? 'block' : 'none'; });
 document.querySelectorAll('#niveis button').forEach(b => b.onclick = () => { nivel = +b.dataset.n; document.querySelectorAll('#niveis button').forEach(x => x.classList.toggle('on', x===b)); });
 document.querySelectorAll('#jogs button').forEach(b => b.onclick = () => {
   njog = +b.dataset.j; document.querySelectorAll('#jogs button').forEach(x => x.classList.toggle('on', x===b));
@@ -124,7 +128,7 @@ document.querySelectorAll('#jogs button').forEach(b => b.onclick = () => {
 });
 $('btnPular').onclick = () => { if(conn && conn.open) conn.send({t:'pular'}); };
 $('btnCon').onclick = conectar;
-$('btnJogar').onclick = () => { Som.pronto(); if(conn && conn.open) conn.send({t:'iniciar', nivel:nivel, jogadores:njog}); };
+$('btnJogar').onclick = () => { Som.pronto(); if(conn && conn.open) conn.send({t:'iniciar', nivel:nivel, jogadores:njog, modo:modo}); };
 
 function loop(){
   if(!rodando) return;

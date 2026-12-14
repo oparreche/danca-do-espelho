@@ -54,7 +54,7 @@ const Som = (() => {
   async function carregaVozes(){
     try{
       const base = new URL('vozes/', document.baseURI).href;
-      manifesto = await (await fetch(base + 'manifest.json?v=1797263394')).json();
+      manifesto = await (await fetch(base + 'manifest.json?v=1797263798')).json();
       pronto(); // cria o contexto (pode ficar suspenso, mas decodifica)
       await Promise.all(Object.entries(manifesto).map(async ([txt, arq]) => {
         try{

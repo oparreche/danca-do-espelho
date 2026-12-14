@@ -6,7 +6,7 @@
 <title>Dança do Espelho - TV</title>
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
-<script src="audio.js?v=1797263394"></script>
+<script src="audio.js?v=1797263798"></script>
 <style>
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;overflow:hidden;background:#1b1464;color:#fff;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;cursor:none}
@@ -113,10 +113,10 @@ const POSES = [
     teste:(p,sw)=> vis(p,15,16,23,24) && dist(p[15],p[23])<.8*sw && dist(p[16],p[24])<.8*sw },
   { id:'palmas', n:1, nome:'Bata palmas!', corpo:false, palmas:true,
     fig:{pD:[.1,-.4],cD:[.6,-.1],pE:[-.1,-.4],cE:[-.6,-.1]} },
-  { id:'agachar', n:2, nome:'Agache!', corpo:true,
+  { id:'agachar', pernas:true, n:2, nome:'Agache!', corpo:true,
     fig:{pD:[.4,-.1],cD:[.65,-.3],pE:[-.4,-.1],cE:[-.65,-.3],jD:[.6,.55],jE:[-.6,.55],agachado:true},
     teste:(p)=> vis(p,23,24,25,26,27,28) && (ang(p[23],p[25],p[27]) + ang(p[24],p[26],p[28]))/2 < 130 },
-  { id:'pular', n:2, nome:'Pule!', corpo:true, pulo:true,
+  { id:'pular', pernas:true, n:2, nome:'Pule!', corpo:true, pulo:true,
     fig:{pD:[.8,-1.5],cD:[.65,-1.1],pE:[-.8,-1.5],cE:[-.65,-1.1],pulando:true},
     teste:(p,sw,ctx)=> ctx.pulou },
   { id:'abracar', n:1, nome:'Abrace você mesmo!', corpo:false,
@@ -143,16 +143,16 @@ const POSES = [
   { id:'inclinaE', n:2, nome:'Incline para a esquerda!', corpo:true,
     fig:{pD:[.4,.1],cD:[.5,-.3],pE:[-.4,.1],cE:[-.5,-.3],incl:-1},
     teste:(p,sw)=> vis(p,0,23,24) && p[0].x - (p[23].x+p[24].x)/2 > .55*sw },
-  { id:'maosJoelhos', n:2, nome:'Mãos nos joelhos!', corpo:true,
+  { id:'maosJoelhos', pernas:true, n:2, nome:'Mãos nos joelhos!', corpo:true,
     fig:{pD:[.6,.55],cD:[.7,.1],pE:[-.6,.55],cE:[-.7,.1],jD:[.6,.55],jE:[-.6,.55],agachado:true},
     teste:(p,sw)=> vis(p,15,16,25,26,23,24) && dist(p[15],p[25])<.6*sw && dist(p[16],p[26])<.6*sw && p[15].y>p[23].y && p[16].y>p[24].y },
-  { id:'joelhoD', n:3, nome:'Levante o joelho direito!', corpo:true,
+  { id:'joelhoD', pernas:true, n:3, nome:'Levante o joelho direito!', corpo:true,
     fig:{pD:[1.3,-.35],cD:[.95,-.5],pE:[-1.3,-.35],cE:[-.95,-.5],jD:[.65,.3],fD:[.6,1.0]},
     teste:(p)=> vis(p,24,26) && (p[26].y-p[24].y) < .6*dist(p[24],p[26]) },
-  { id:'joelhoE', n:3, nome:'Levante o joelho esquerdo!', corpo:true,
+  { id:'joelhoE', pernas:true, n:3, nome:'Levante o joelho esquerdo!', corpo:true,
     fig:{pD:[1.3,-.35],cD:[.95,-.5],pE:[-1.3,-.35],cE:[-.95,-.5],jE:[-.65,.3],fE:[-.6,1.0]},
     teste:(p)=> vis(p,23,25) && (p[25].y-p[23].y) < .6*dist(p[23],p[25]) },
-  { id:'estrela', n:3, nome:'Faça uma estrela!', corpo:true,
+  { id:'estrela', pernas:true, n:3, nome:'Faça uma estrela!', corpo:true,
     fig:{pD:[1.15,-1.7],cD:[.75,-1.15],pE:[-1.15,-1.7],cE:[-.75,-1.15],jD:[.7,1.0],fD:[1.1,1.75],jE:[-.7,1.0],fE:[-1.1,1.75]},
     teste:(p,sw)=> vis(p,0,15,16,27,28) && p[15].y<p[0].y-.1*sw && p[16].y<p[0].y-.1*sw && dist(p[27],p[28])>1.7*sw },
 ];
@@ -184,7 +184,7 @@ function desenhaBoneco(pose){
 const LIGACOES = [[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],[23,25],[25,27],[24,26],[26,28]];
 const CORES = ['#4da6ff','#ff9f43'];
 let ultimo = null, ultimoT = 0;
-let fase = 'espera', NJ = 1, estado = null, jogadores = [], ajuste = null;
+let MODO = 'inteiro', fase = 'espera', NJ = 1, estado = null, jogadores = [], ajuste = null;
 const emJogo = () => fase==='jogo' || fase==='ajuste' || fase==='contagem';
 
 let RODADAS = 10, TEMPO_RODADA = 7000, HOLD = 500, NIVEL = 2;
@@ -234,6 +234,14 @@ function desenhaCena(){
     }
     cx.fillStyle = cor2;
     [13,14,15,16,25,26,27,28].forEach(k=>{ if(p[k].visibility>.3){ const q=P(k); cx.beginPath(); cx.arc(q.x,q.y,Math.max(8,cw/30),0,7); cx.fill(); } });
+    if(fase==='ajuste' && ajuste && ajuste.alcance[i]!==null){
+      const ombX = x0 + (1-(p[11].x+p[12].x)/2)*cw, ombY = y0 + (p[11].y+p[12].y)/2*ch, topo = ajuste.alcance[i];
+      const bom = topo >= .02, yTopo = y0 + Math.max(topo, .0)*ch;
+      cx.setLineDash([12,10]); cx.lineWidth = 5; cx.strokeStyle = bom ? '#4cd964' : '#ff5a5a';
+      cx.beginPath(); cx.moveTo(ombX, ombY - rc*1.6); cx.lineTo(ombX, yTopo); cx.stroke(); cx.setLineDash([]);
+      cx.font = `${Math.round(Math.max(26, ch*.06))}px system-ui`; cx.textAlign='center'; cx.fillStyle='#fff';
+      cx.fillText(bom ? '🙌' : '⚠', ombX, Math.max(y0+ch*.05, yTopo));
+    }
     if(N && NJ>1){
       cx.textAlign='center'; cx.font = `900 ${Math.round(Math.max(22, rc*1.1))}px system-ui`;
       cx.fillStyle = (j && j.feito) ? '#4cd964' : CORES[i];
@@ -250,19 +258,35 @@ const DICAS = {
   meio:['🎯 Fique no meio da tela','Fique no meio da tela.'],
   esq:['⬅ Jogador 1: fique do lado esquerdo','Jogador um, fique do lado esquerdo.'],
   dir:['➡ Jogador 2: fique do lado direito','Jogador dois, fique do lado direito.'],
+  espCima:['⬆ Dê um passo para trás: preciso de espaço acima da sua cabeça para levantar os braços','Dê um passo para trás: preciso de espaço acima da sua cabeça, para você levantar os braços.'],
+  espLado:['↔ Dê um passo para trás: preciso de espaço dos lados para abrir os braços','Dê um passo para trás: preciso de espaço dos lados, para você abrir os braços.'],
+  separar:['↔ Afastem-se um do outro: espaço para os braços','Afastem-se um do outro, para terem espaço para os braços.'],
   outro:['👥 Falta o outro jogador aparecer','Estou vendo só uma pessoa. Falta o outro jogador.'],
 };
+function medidas(p){
+  const ar = ultimo.w/ultimo.h;
+  return { ar, swy: Math.hypot((p[11].x-p[12].x)*ar, p[11].y-p[12].y) }; // largura de ombros em unidades de altura da imagem
+}
 function avalia(p, i){
-  const r = { cab:false, pes:false, pos:false, ok:false, dica:'falta' };
+  const r = { cab:false, pes:false, pos:false, ok:false, dica:'falta', alcanceY:null };
   if(!p || !vis(p,11,12)){ return r; }
+  const { ar, swy } = medidas(p);
+  const ombroY = (p[11].y+p[12].y)/2;
+  r.alcanceY = ombroY - 1.7*swy;                       // até onde chegam as mãos com os braços levantados
   r.cab = p[0].visibility>.3 && p[0].y>.02;
-  r.pes = vis(p,27,28) && p[27].y<.985 && p[28].y<.985;
+  r.pes = MODO==='meio' ? (vis(p,23,24) && p[23].y<.985 && p[24].y<.985)
+                        : (vis(p,27,28) && p[27].y<.985 && p[28].y<.985);
   const sx = 1 - (p[11].x+p[12].x)/2, [a,b] = zonaDe(i);
   const m = (b-a)*.12; r.pos = sx>=a+m && sx<=b-m;
-  const altura = r.cab && r.pes ? ((p[27].y+p[28].y)/2 - p[0].y) : 1;
+  const base = MODO==='meio' ? (p[23].y+p[24].y)/2 : (p[27].y+p[28].y)/2;
+  const altura = r.cab && r.pes ? (base - p[0].y) : 1;
+  const alturaMin = MODO==='meio' ? .2 : .42;
+  const meiaLarg = 2.1*swy/ar;                          // meia envergadura (braços abertos), em fração da largura
   if(!r.cab || !r.pes) r.dica = 'tras';
-  else if(altura < .42) r.dica = 'frente';
+  else if(r.alcanceY < .02) r.dica = 'espCima';
+  else if(altura < alturaMin) r.dica = 'frente';
   else if(!r.pos) r.dica = NJ===1 ? 'meio' : (i===0 ? 'esq' : 'dir');
+  else if(NJ===1 && (sx-meiaLarg < .01 || sx+meiaLarg > .99)) r.dica = 'espLado';
   else { r.dica = null; r.ok = true; }
   return r;
 }
@@ -271,10 +295,15 @@ function ajusteTick(){
   let todos = true, dica = null; const linhas = [];
   const presentes = ultimo.ps.slice(0,NJ).filter(Boolean).length;
   for(let i=0;i<NJ;i++){
-    const r = avalia(ultimo.ps[i], i); a.ok[i] = r.ok;
+    const r = avalia(ultimo.ps[i], i); a.ok[i] = r.ok; a.alcance[i] = r.alcanceY;
     if(!r.ok){ todos = false; if(!dica) dica = (!ultimo.ps[i] && NJ>1 && presentes>0) ? 'outro' : r.dica; }
     linhas.push((NJ>1 ? '<b style="color:'+CORES[i]+'">Jogador '+(i+1)+'</b><br>' : '') +
-      (r.cab?'✅':'⬜')+' Cabeça &nbsp; '+(r.pes?'✅':'⬜')+' Pés &nbsp; '+(r.ok?'✅':'⬜')+' Lugar');
+      (r.cab?'✅':'⬜')+' Cabeça &nbsp; '+(r.pes?'✅':'⬜')+(MODO==='meio'?' Cintura':' Pés')+' &nbsp; '+(r.ok?'✅':'⬜')+' Lugar'+(r.alcanceY!==null ? ' &nbsp; '+(r.alcanceY>=.02?'✅':'⬜')+' Espaço' : ''));
+  }
+  if(NJ===2 && todos && ultimo.ps[0] && ultimo.ps[1]){
+    const m0 = medidas(ultimo.ps[0]), m1 = medidas(ultimo.ps[1]);
+    const c0 = 1-(ultimo.ps[0][11].x+ultimo.ps[0][12].x)/2, c1 = 1-(ultimo.ps[1][11].x+ultimo.ps[1][12].x)/2;
+    if(Math.abs(c1-c0)*m0.ar < 2.1*(m0.swy+m1.swy)){ todos = false; dica = 'separar'; a.ok = [false,false]; }
   }
   $('ajLinhas').innerHTML = linhas.join('<hr style="opacity:.2">');
   $('aviso').textContent = dica ? DICAS[dica][0] : '✅ Perfeito! Fique assim…';
@@ -287,13 +316,13 @@ function ajusteTick(){
     if(dica && agora-ultFala > 3500 && (dica !== a.ultDica || agora-a.ultDicaT > 8000)){ a.ultDica = dica; a.ultDicaT = agora; falar(DICAS[dica][1]); }
   }
 }
-function comecar(nivel, nj){
-  NIVEL = NIVEIS[nivel] ? nivel : NIVEL; NJ = nj===2 ? 2 : 1;
+function comecar(nivel, nj, modo){
+  NIVEL = NIVEIS[nivel] ? nivel : NIVEL; NJ = nj===2 ? 2 : 1; MODO = modo==='meio' ? 'meio' : 'inteiro';
   ['espera','pronto','fim'].forEach(i=>$(i).style.display='none');
   $('top').style.display='none'; $('card').style.display='none'; $('tempoBox').style.display='none';
-  jogadores = []; ajuste = { ok:[false,false], okDesde:0, ultDica:null, ultDicaT:0 };
+  jogadores = []; ajuste = { ok:[false,false], okDesde:0, ultDica:null, ultDicaT:0, alcance:[null,null] };
   fase = 'ajuste'; $('ajuste').style.display = 'block'; $('ajBar').style.width='0'; $('aviso').textContent='';
-  falar(NJ===1 ? 'Vamos ajustar a posição. Fique de pé no meio da tela, de frente para a câmera.' : 'Vamos ajustar a posição. O jogador um fica do lado esquerdo, e o jogador dois do lado direito.');
+  falar(NJ===1 ? (MODO==='meio' ? 'Vamos ajustar a posição. Fique de pé no meio da tela, mais perto da câmera. Preciso ver você da cabeça até a cintura.' : 'Vamos ajustar a posição. Fique de pé no meio da tela, de frente para a câmera.') : 'Vamos ajustar a posição. O jogador um fica do lado esquerdo, e o jogador dois do lado direito.');
   enviar({t:'estado', s:'ajustando'});
 }
 function concluirAjuste(pulou){
@@ -315,12 +344,12 @@ function contagem(){
 
 /* ---------- Jogo ---------- */
 function placar(){
-  if(NJ===1){ $('pontos').textContent = '⭐ '+jogadores[0].pontos+' · '+NIVEIS[NIVEL].nome; $('pontos2').textContent=''; }
+  if(NJ===1){ $('pontos').textContent = '⭐ '+jogadores[0].pontos+' · '+NIVEIS[NIVEL].nome+(MODO==='meio'?' · meio corpo':''); $('pontos2').textContent=''; }
   else { $('pontos').textContent = '🔵 '+jogadores[0].pontos; $('pontos2').textContent = '🟠 '+jogadores[1].pontos; }
 }
 function iniciaJogo(){
   const cfg = NIVEIS[NIVEL]; RODADAS = cfg.rodadas; TEMPO_RODADA = cfg.tempo; HOLD = cfg.hold;
-  const pool = POSES.filter(p => p.n <= NIVEL), ordem = [];
+  const pool = POSES.filter(p => p.n <= NIVEL && !(MODO==='meio' && p.pernas)), ordem = [];
   while(ordem.length < RODADAS){
     [...pool].sort(()=>Math.random()-.5).forEach(p=>{ if(ordem.length<RODADAS && p !== ordem[ordem.length-1]) ordem.push(p); });
   }
@@ -377,7 +406,7 @@ function jogoTick(){
     if(!p || !vis(p,11,12)){ avisos.push(NJ>1 ? `📷 Jogador ${i+1} fora da câmera` : '📷 Mostre o corpo para a câmera'); return; }
     if(j.feito){ j.ok = true; return; }
     const sw = Math.max(.05, dist(p[11],p[12]));
-    if(s.pose.corpo && !vis(p,23,24,25,26,27,28)){ avisos.push('↔ Afaste-se para a câmera ver as pernas'); precisaAfastar = true; }
+    if((s.pose.pernas && !vis(p,23,24,25,26,27,28)) || (s.pose.corpo && !vis(p,23,24))){ avisos.push('↔ Afaste-se um pouco para a câmera ver o corpo'); precisaAfastar = true; }
     if(s.pose.pulo && vis(p,23,24)){
       const y = (p[23].y+p[24].y)/2;
       j.hist.push([agora,y]); while(j.hist.length && agora-j.hist[0][0] > 1200) j.hist.shift();
@@ -447,7 +476,7 @@ function criaPeer(){
     c.on('open', () => { Som.pronto(); enviar({t:'cap', som:Som.soando(), voz:Som.vozOk()}); if(!emJogo()){ ['espera','fim'].forEach(i=>$(i).style.display='none'); $('pronto').style.display='flex'; fase='pronto'; } enviar({t:'estado', s: fase==='jogo'?'jogando':fase==='ajuste'?'ajustando':'pronto'}); if(fase==='pronto') setTimeout(()=>falar('Celular conectado! Aperte jogar no celular.'),400); });
     c.on('data', d => {
       if(d.t === 'q'){ const ps = d.ps || [d.p]; ultimo = { w:d.w, h:d.h, ps:ps.map(p => p ? p.map(a=>({x:a[0],y:a[1],visibility:a[2]})) : null) }; ultimoT = performance.now(); }
-      else if(d.t === 'iniciar'){ if(!emJogo()) comecar(d.nivel, d.jogadores); }
+      else if(d.t === 'iniciar'){ if(!emJogo()) comecar(d.nivel, d.jogadores, d.modo); }
       else if(d.t === 'pular'){ concluirAjuste(true); }
     });
     c.on('close', () => { if(!emJogo()){ fase='espera'; $('pronto').style.display='none'; $('fim').style.display='none'; $('espera').style.display='flex'; } });
@@ -457,7 +486,7 @@ function criaPeer(){
 $('urlCel').textContent = location.origin + location.pathname.replace(/tv\.html$/,'') + 'celular.html';
 criaPeer();
 addEventListener('click', ()=>Som.pronto());
-addEventListener('keydown', e => { Som.pronto(); if(e.key==='Enter' && conn && conn.open){ if(fase==='ajuste') concluirAjuste(true); else if(!emJogo()) comecar(NIVEL, NJ); } });
+addEventListener('keydown', e => { Som.pronto(); if(e.key==='Enter' && conn && conn.open){ if(fase==='ajuste') concluirAjuste(true); else if(!emJogo()) comecar(NIVEL, NJ, MODO); } });
 </script>
 </body>
 </html>
