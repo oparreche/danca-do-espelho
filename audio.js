@@ -49,12 +49,51 @@ const Som = (() => {
     }, 230);
   }
 
+  /* Batida para o modo ritmo: bumbo, caixa, chimbal, baixo e melodia, agendados com o relógio do áudio */
+  let ritTimer = null;
+  function ruido(t, dur, vol, fc){
+    const n = Math.floor(ctx.sampleRate*dur), buf = ctx.createBuffer(1, n, ctx.sampleRate), d = buf.getChannelData(0);
+    for(let i=0;i<n;i++) d[i] = Math.random()*2-1;
+    const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+    s.buffer = buf; f.type = 'highpass'; f.frequency.value = fc;
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.001, t+dur);
+    s.connect(f).connect(g).connect(ctx.destination); s.start(t);
+  }
+  function bumbo(t){
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.frequency.setValueAtTime(160, t); o.frequency.exponentialRampToValueAtTime(45, t+.14);
+    g.gain.setValueAtTime(.5, t); g.gain.exponentialRampToValueAtTime(.001, t+.22);
+    o.connect(g).connect(ctx.destination); o.start(t); o.stop(t+.25);
+  }
+  const RIFF = [523,0,659,0,784,659,0,587, 523,0,659,784,880,784,0,659, 698,0,880,0,1047,880,0,784, 659,0,784,880,784,659,587,0];
+  const BX = [131,131,175,175,196,196,175,147];
+  /* devolve o instante (performance.now) em que a batida 0 toca */
+  function ritmo(bpm, on){
+    if(ritTimer){ clearInterval(ritTimer); ritTimer = null; }
+    if(!on || !pronto()) return null;
+    const oit = 60/bpm/2; let prox = ctx.currentTime + .25, k = 0;
+    const perf0 = performance.now() + (prox - ctx.currentTime)*1000;
+    ritTimer = setInterval(() => {
+      if(!ctx || ctx.state !== 'running') return;
+      while(prox < ctx.currentTime + .3){
+        const i = k % 8;
+        if(i === 0 || i === 4 || i === 5) bumbo(prox);
+        if(i === 2 || i === 6){ ruido(prox, .12, .22, 1800); }
+        ruido(prox, .035, .06, 7000);
+        if(i % 2 === 0) nota(BX[Math.floor(k/2) % BX.length], prox, .3, 'sine', .16);
+        const f = RIFF[k % RIFF.length]; if(f) nota(f, prox, .2, 'triangle', .07);
+        prox += oit; k++;
+      }
+    }, 40);
+    return perf0;
+  }
+
   /* Voz: falas pré-gravadas (voz neural) com reserva na voz do navegador */
   let manifesto = null, buffers = {}, fonte = null;
   async function carregaVozes(){
     try{
       const base = new URL('vozes/', document.baseURI).href;
-      manifesto = await (await fetch(base + 'manifest.json?v=1797264637')).json();
+      manifesto = await (await fetch(base + 'manifest.json?v=1797281495')).json();
       pronto(); // cria o contexto (pode ficar suspenso, mas decodifica)
       await Promise.all(Object.entries(manifesto).map(async ([txt, arq]) => {
         try{
@@ -88,5 +127,5 @@ const Som = (() => {
   }
   if('speechSynthesis' in window){ speechSynthesis.getVoices(); }
   carregaVozes();
-  return { pronto, tocar, musica, falar, vozOk, soando: () => !!ctx && ctx.state === 'running' };
+  return { pronto, tocar, musica, ritmo, falar, vozOk, soando: () => !!ctx && ctx.state === 'running' };
 })();

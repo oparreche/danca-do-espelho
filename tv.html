@@ -6,7 +6,7 @@
 <title>Dança do Espelho - TV</title>
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script src="qrcode.min.js"></script>
-<script src="audio.js?v=1797264637"></script>
+<script src="audio.js?v=1797281495"></script>
 <style>
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;overflow:hidden;background:#1b1464;color:#fff;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;cursor:none}
@@ -214,7 +214,7 @@ const LIGACOES = [[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24
 const CORES = ['#4da6ff','#ff9f43'];
 let ultimo = null, ultimoT = 0;
 let MODO = 'inteiro', fase = 'espera', NJ = 1, estado = null, jogadores = [], ajuste = null;
-const emJogo = () => fase==='jogo' || fase==='ajuste' || fase==='contagem' || fase==='mapa' || fase==='corrida';
+const emJogo = () => fase==='jogo' || fase==='ajuste' || fase==='contagem' || fase==='mapa' || fase==='corrida' || fase==='ritmo';
 
 let RODADAS = 10, TEMPO_RODADA = 7000, HOLD = 500, NIVEL = 2;
 const NIVEIS = {
@@ -231,6 +231,7 @@ function desenhaCena(){
   if(AVENTURA){ g.addColorStop(0,'#2f9e4f'); g.addColorStop(1,'#0b2e17'); } else { g.addColorStop(0,'#3a2fb8'); g.addColorStop(1,'#120c4a'); }
   cx.fillStyle = g; cx.fillRect(0,0,W,H);
   if(fase==='corrida'){ desenhaCorrida(W,H); return; }
+  if(fase==='ritmo'){ desenhaRitmo(W,H); return; }
   if(!ultimo || !(emJogo())) return;
   const ar = ultimo.w / ultimo.h;
   let ch = H*.88, cw = ch*ar; const lim = ar>1 ? W*.68 : W*.5; if(cw > lim){ cw = lim; ch = cw/ar; }
@@ -349,7 +350,7 @@ function ajusteTick(){
 }
 function comecar(nivel, nj, modo, aventura, corrida){
   delete $('gesto').dataset.tx;
-  AVENTURA = !!aventura; CORRIDA = !!corrida; if(AVENTURA || CORRIDA) nj = 1;
+  AVENTURA = !!aventura; CORRIDA = corrida || ''; if(AVENTURA || CORRIDA) nj = 1;
   NIVEL = NIVEIS[nivel] ? nivel : NIVEL; NJ = nj===2 ? 2 : 1; MODO = modo==='meio' ? 'meio' : 'inteiro';
   ['espera','pronto','fim','mapa'].forEach(i=>$(i).style.display='none'); $('cena').style.display='none';
   $('top').style.display='none'; $('card').style.display='none'; $('tempoBox').style.display='none';
@@ -383,6 +384,7 @@ function placar(){
   else { $('pontos').textContent = '🔵 '+jogadores[0].pontos; $('pontos2').textContent = '🟠 '+jogadores[1].pontos; }
 }
 function iniciaJogo(){
+  if(CORRIDA === 'ritmo') return iniciaRitmo();
   if(CORRIDA) return iniciaCorrida();
   const cfg = NIVEIS[NIVEL]; RODADAS = cfg.rodadas; TEMPO_RODADA = cfg.tempo; HOLD = cfg.hold;
   const pool = POSES.filter(p => p.n <= NIVEL && !(MODO==='meio' && p.pernas)), ordem = []; let falas = null;
@@ -473,7 +475,7 @@ function aoGesto(){
 
 
 /* ---------- Corrida na Floresta: desvie das pedras, abaixe nos galhos e acerte os alvos ---------- */
-let CORRIDA = false, CR = null;
+let CORRIDA = '', CR = null;
 const CR_DUR = { 1:55000, 2:70000, 3:85000 }, CR_APROX = { 1:3000, 2:2500, 3:2100 };
 function iniciaCorrida(){
   fase = 'corrida'; ['espera','pronto','fim','mapa','ajuste'].forEach(i=>$(i).style.display='none');
@@ -552,50 +554,172 @@ function fimCorrida(venceu){
   tocar('fim'); setTimeout(()=>falar(venceu ? 'Parabéns! Você escapou do ursinho!' : 'Ufa! O ursinho te pegou, mas foi divertido! Vamos tentar de novo?'), 900);
   enviar({t:'estado', s:'fim'});
 }
+/* ---------- Arte (gerada no ChatGPT) e geometria da pista ---------- */
+const IMG = {};
+['cenario.jpg','bloco_pe.png','bloco_palma.png','bloco_soco.png','bloco_bracos.png','raposa.png','raposa_costas.png','urso.png','pedra.png','tronco.png','alvo.png'].forEach(n => { const i = new Image(); i.src = 'img/'+n; IMG[n.replace(/\.\w+$/,'')] = i; });
+const TXH = [553,612,668,726], TXB = [-150,383,895,1500], T_HZ = 298, T_FUNDO = 720, V_ACERTO = .8, V_RIT = .72, TILE = .56;   // pista da imagem do cenário (1280x720)
+function pista(W,H){ const sc = Math.max(W/1280, H/720); return { sc, ox:(W-1280*sc)/2, oy:(H-720*sc)/2 }; }
+function pos(P, lane, v){   // posição de uma pista (0..2) numa profundidade v (0 = horizonte, 1 = borda de baixo)
+  const x = k => TXH[k] + (TXB[k]-TXH[k])*v, l = x(lane), r = x(lane+1);
+  return { x: P.ox + (l+r)/2*P.sc, y: P.oy + (T_HZ + (T_FUNDO-T_HZ)*v)*P.sc, w: (r-l)*P.sc };
+}
+function fundoImg(W,H){
+  const im = IMG.cenario, P = pista(W,H);
+  if(im && im.complete && im.naturalWidth) cx.drawImage(im, P.ox, P.oy, 1280*P.sc, 720*P.sc);
+  else { cx.fillStyle = '#3a1a6e'; cx.fillRect(0,0,W,H); }
+  return P;
+}
+function sprite(nome, x, yBase, larg, alpha=1){      // desenha com o pé em (x, yBase)
+  const im = IMG[nome]; if(!im || !im.complete || !im.naturalWidth) return;
+  const h = larg * im.naturalHeight / im.naturalWidth;
+  cx.globalAlpha = alpha; cx.drawImage(im, x - larg/2, yBase - h, larg, h); cx.globalAlpha = 1;
+}
+function textoGrande(t, x, y, tam, cor='#fff'){
+  cx.font = '900 '+tam+'px system-ui'; cx.textAlign='center'; cx.textBaseline='middle';
+  cx.lineWidth = tam*.14; cx.strokeStyle = '#2a0b4a'; cx.strokeText(t, x, y); cx.fillStyle = cor; cx.fillText(t, x, y);
+}
+
+/* ---------- Corrida na Floresta: desvie das pedras, abaixe nos galhos e acerte os alvos ---------- */
 function desenhaCorrida(W,H){
   const c = CR; if(!c) return;
-  const hz = H*.36, agora = performance.now(), v = c.t/1000;
-  // céu e chão
-  let g = cx.createLinearGradient(0,0,0,hz); g.addColorStop(0,'#7fd4ff'); g.addColorStop(1,'#d9f5c4'); cx.fillStyle = g; cx.fillRect(0,0,W,hz);
-  g = cx.createLinearGradient(0,hz,0,H); g.addColorStop(0,'#3d9a4a'); g.addColorStop(1,'#1f6b2c'); cx.fillStyle = g; cx.fillRect(0,hz,W,H-hz);
-  cx.font = (H*.1)+'px serif'; cx.textAlign='center'; cx.textBaseline='middle'; cx.fillText('☁️', ((v*20)%(W+200))-100, H*.1); cx.fillText('☁️', ((v*12+W*.5)%(W+200))-100, H*.2);
-  // trilha em perspectiva
-  const xl = (p,k) => W/2 + k*(.08+.62*p)*W*.5, yp = p => hz + (H*.93-hz)*Math.pow(p,1.35);
-  cx.fillStyle = '#c9a36b'; cx.beginPath(); cx.moveTo(xl(0,-1),yp(0)); cx.lineTo(xl(0,1),yp(0)); cx.lineTo(xl(1,1),yp(1)); cx.lineTo(xl(1,-1),yp(1)); cx.fill();
-  cx.strokeStyle = '#ffffff66'; cx.lineWidth = 4; cx.setLineDash([22,22]); cx.lineDashOffset = -(v*400)%44;
-  [-1/3,1/3].forEach(k => { cx.beginPath(); cx.moveTo(xl(0,k),yp(0)); cx.lineTo(xl(1,k),yp(1)); cx.stroke(); }); cx.setLineDash([]);
-  // árvores dos lados (passando)
-  for(let i=0;i<8;i++){
-    const p = ((i/8) + v*.35) % 1, sz = H*(.05+.35*p), off = (.08+.62*p)*W*.5*1.45 + sz*.3;
-    cx.font = sz+'px serif';
-    cx.fillText('🌲', W/2 - off, yp(p)); cx.fillText('🌳', W/2 + off, yp((p+.06)%1));
-  }
-  // objetos, do mais longe ao mais perto
-  const lx = (lane,p) => W/2 + (lane-1)*(.08+.62*p)*W*.5*.66;
+  const P = fundoImg(W,H), agora = performance.now(), v = c.t/1000;
+  const pv = z => Math.pow(1 - Math.max(0,z), 1.7) * V_ACERTO;
   [...c.objs].sort((a,b)=>b.z-a.z).forEach(o => {
-    const p = 1 - Math.max(0,o.z), sz = H*(.06+.3*p), x = lx(o.lane,p), y = yp(p);
     if(o.feito && o.tipo==='alvo') return;
-    cx.font = sz+'px serif';
-    if(o.tipo==='pedra') cx.fillText('🪨', x, y - sz*.3);
-    else if(o.tipo==='galho'){ cx.fillStyle='#5b3a1a'; cx.fillRect(W/2-(.08+.62*p)*W*.25, y - sz*1.25, (.08+.62*p)*W*.5, sz*.18); cx.fillText('🌿', W/2-(.08+.62*p)*W*.17, y - sz*1.0); cx.fillText('🌿', W/2, y - sz*1.0); cx.fillText('🌿', W/2+(.08+.62*p)*W*.17, y - sz*1.0); }
-    else { cx.fillText('🎯', x, y - sz*.9); cx.font = (sz*.45)+'px system-ui'; cx.fillText(o.lado==='D' ? '✋ direita' : 'esquerda ✋', x, y - sz*1.45); }
+    const g = pos(P, o.lane, pv(o.z)), todo = pos(P, 1, pv(o.z));
+    if(o.tipo==='pedra') sprite('pedra', g.x, g.y, g.w*.85);
+    else if(o.tipo==='galho') sprite('tronco', todo.x, todo.y, g.w*1.7);
+    else { sprite('alvo', g.x, g.y - g.w*.35, g.w*.8);
+           textoGrande(o.lado==='D' ? '✋ direita' : 'esquerda ✋', g.x, g.y - g.w*1.25, Math.max(14, g.w*.22), '#ffd93d'); }
   });
-  // urso perseguidor
-  const us = H*(.13 + .22*c.urso), bob = Math.sin(v*9)*H*.008;
-  cx.font = us+'px serif'; cx.fillText('🐻', W/2 + Math.sin(v*2)*W*.02, H*.9 - us*.1 + bob);
-  // jogador
-  const px = lx(c.lane,1), ps = H*.2 * (c.abaixado ? .72 : 1), tr = Math.max(0, 1 - (agora - c.tPulo)/450);
-  const sh = agora < c.shake ? Math.sin(agora*.08)*W*.012 : 0;
-  cx.font = ps+'px serif'; cx.fillText('🏃', px + sh, H*.76 - (c.pulando ? Math.sin(tr*Math.PI)*H*.16 : 0) + (c.abaixado ? ps*.18 : 0));
+  // urso perseguidor (atrás do jogador, cresce quando você erra)
+  const us = W*(.09 + .14*c.urso), bob = Math.sin(v*9)*H*.01;
+  sprite('urso', W/2 + Math.sin(v*2)*W*.02, H*1.08 + bob, us);
+  // jogador (raposa de costas)
+  const j = pos(P, c.lane, .8), tr = Math.max(0, 1 - (agora - c.tPulo)/450);
+  const sh = agora < c.shake ? Math.sin(agora*.08)*W*.012 : 0, esc = c.abaixado ? .72 : 1;
+  const alt = c.pulando ? Math.sin(tr*Math.PI)*H*.2 : 0;
+  sprite('raposa_costas', j.x + sh, j.y - alt + Math.sin(v*12)*H*.006, j.w*.34*esc);
   // HUD
-  cx.font = (H*.06)+'px system-ui'; cx.textAlign='left'; cx.fillStyle='#fff';
+  cx.font = (H*.06)+'px system-ui'; cx.textAlign='left'; cx.textBaseline='middle'; cx.fillStyle='#fff';
   cx.fillText('❤️'.repeat(Math.max(0,c.vidas)) + '🖤'.repeat(Math.max(0,3-c.vidas)), W*.03, H*.07);
-  cx.textAlign='right'; cx.fillText('⭐ '+c.pontos, W*.97, H*.07);
-  cx.fillStyle='#00000055'; cx.fillRect(W*.3, H*.045, W*.4, H*.022); cx.fillStyle='#ffd93d'; cx.fillRect(W*.3, H*.045, W*.4*Math.min(1,c.t/c.dur), H*.022);
-  cx.textAlign='center'; cx.font = (H*.05)+'px serif'; cx.fillText('🏁', W*.72, H*.058);
-  if(!c.base){ cx.font = 'bold '+(H*.07)+'px system-ui'; cx.fillStyle='#fff'; cx.strokeStyle='#000'; cx.lineWidth=6; const t = 'Fique parado no meio… já vamos correr!'; cx.strokeText(t, W/2, H*.5); cx.fillText(t, W/2, H*.5); }
-  else if(agora - c.msgT < 700){ cx.font = 'bold '+(H*.1)+'px system-ui'; cx.fillStyle='#ffd93d'; cx.strokeStyle='#000'; cx.lineWidth=8; cx.strokeText(c.msgTxt, W/2, H*.3); cx.fillText(c.msgTxt, W/2, H*.3); }
+  cx.textAlign='right'; textoGrande('⭐ '+c.pontos, W*.91, H*.07, H*.06, '#ffd93d');
+  cx.fillStyle='#00000066'; cx.fillRect(W*.3, H*.05, W*.4, H*.022); cx.fillStyle='#ffd93d'; cx.fillRect(W*.3, H*.05, W*.4*Math.min(1,c.t/c.dur), H*.022);
+  cx.font = (H*.05)+'px serif'; cx.textAlign='center'; cx.fillText('🏁', W*.72, H*.062);
+  if(!c.base) textoGrande('Fique parado no meio… já vamos correr!', W/2, H*.45, H*.06);
+  else if(agora - c.msgT < 700) textoGrande(c.msgTxt, W/2, H*.3, H*.1, '#ffd93d');
 }
+
+/* ---------- Pista de ritmo: faça o movimento do bloco quando ele chegar na linha ---------- */
+let RIT = null;
+const RIT_BPM = { 1:88, 2:100, 3:112 }, RIT_N = { 1:22, 2:30, 3:38 };
+const RIT_TIPOS = { pe:{lane:0, nome:'PISE!', fala:'Levante o joelho!'}, palma:{lane:1, nome:'PALMAS!', fala:'Bata palmas!'}, bracos:{lane:1, nome:'BRAÇOS!', fala:'Braços pra cima!'}, soco:{lane:2, nome:'SOCO!', fala:'Dê um soco!'} };
+function iniciaRitmo(){
+  fase = 'ritmo'; ['espera','pronto','fim','mapa','ajuste'].forEach(i=>$(i).style.display='none');
+  $('top').style.display='none'; $('card').style.display='none'; $('tempoBox').style.display='none'; $('cena').style.display='none'; $('aviso').textContent='';
+  const bpm = RIT_BPM[NIVEL] || 100, beat = 60000/bpm;
+  let t0;
+  if(temSom()) t0 = Som.ritmo(bpm, true); else { enviar({t:'ritmo', bpm, on:true}); t0 = performance.now() + 400; }
+  const tipos = MODO==='meio' ? ['palma','bracos','soco'] : ['pe','palma','bracos','soco'];
+  const tiles = []; let b = 8, ult = '', rep = 0;                          // 8 tempos de introdução
+  for(let i=0;i<(RIT_N[NIVEL]||30);i++){
+    let t; do{ t = tipos[Math.floor(Math.random()*tipos.length)]; }while(t===ult && rep>=1 && Math.random()<.8);
+    rep = t===ult ? rep+1 : 0; ult = t;
+    tiles.push({ tipo:t, lane:RIT_TIPOS[t].lane, tHit: t0 + b*beat, feito:false, res:null, falou:false });
+    b += NIVEL===1 ? 2 : NIVEL===2 ? (Math.random()<.35 ? 1 : 2) : (Math.random()<.55 ? 1 : 2);
+  }
+  RIT = { t0, bpm, beat, aprox: beat*4.5, tiles, fim: tiles[tiles.length-1].tHit + 1500, pontos:0, combo:0, melhor:0, acertos:0, fx:[], ev:{}, prev:null, est:{}, ult:performance.now(), pulso:0 };
+  falar('Vamos dançar no ritmo! Faça o movimento quando o bloco chegar na linha!');
+  enviar({t:'estado', s:'jogando'});
+}
+const dpx = (a,b,ar) => Math.hypot((a.x-b.x)*ar, a.y-b.y);
+function ritmoEventos(p, agora){      // transforma a pose em "eventos" de movimento: pe, palma, bracos, soco
+  const R = RIT, ev = [];
+  if(!p || !vis(p,11,12)) { R.prev = null; return ev; }
+  const { ar, swy } = medidas(p), pr = R.prev, dt = pr ? Math.max(.016,(agora - pr.t)/1000) : 0;
+  const okM = vis(p,15,16), est = R.est;
+  const alto = okM && p[15].y < p[0].y && p[16].y < p[0].y;
+  if(alto && !est.alto) ev.push('bracos'); est.alto = alto;
+  const wd = okM ? dpx(p[15],p[16],ar)/swy : 9;
+  const junto = okM && !alto && wd < .6;
+  if(junto && !est.junto && agora - (est.apartado||0) < 900) ev.push('palma'); est.junto = junto;
+  if(okM && wd > 1.0) est.apartado = agora;
+  if(okM && pr && dt && !alto && !junto && agora - (est.socoT||0) > 350){
+    for(const [w,s] of [[15,11],[16,12]]){
+      const vel = dpx(p[w], pr.p[w], ar)/dt/swy, ext = dpx(p[w], p[s], ar)/swy;
+      if(vel > 4.2 && ext > .8){ ev.push('soco'); est.socoT = agora; break; }
+    }
+  }
+  const pernas = vis(p,27,28) ? Math.abs(p[27].y - p[28].y)/swy > .75 : (vis(p,25,26) ? Math.abs(p[25].y - p[26].y)/swy > .5 : false);
+  if(pernas && !est.pe) ev.push('pe'); est.pe = pernas;
+  R.prev = { t:agora, p:p.map(q => ({x:q.x,y:q.y})) };
+  return ev;
+}
+function ritmoTick(){
+  const R = RIT, agora = performance.now(), p = ultimo && ultimo.ps && ultimo.ps[0];
+  ritmoEventos(p, agora).forEach(e => {
+    let melhor = null;
+    R.tiles.forEach(t => { if(!t.feito && t.tipo===e && Math.abs(t.tHit-agora) <= 480 && (!melhor || Math.abs(t.tHit-agora) < Math.abs(melhor.tHit-agora))) melhor = t; });
+    if(melhor){
+      const d = Math.abs(melhor.tHit - agora), q = d < 150 ? ['PERFEITO!',100,'#ffd93d'] : d < 300 ? ['ÓTIMO!',70,'#7cf5ff'] : ['BOM!',40,'#9dff8a'];
+      melhor.feito = true; melhor.res = q[0]; R.combo++; R.melhor = Math.max(R.melhor, R.combo); R.acertos++;
+      R.pontos += q[1] * (1 + Math.min(4, Math.floor(R.combo/5))); R.pulso = agora;
+      R.fx.push({ txt:q[0], t:agora, cor:q[2] }); tocar('acerto');
+      if(R.combo === 5 || R.combo === 10 || R.combo === 20) falar(R.combo===5 ? 'Muito bem!' : R.combo===10 ? 'Que dança linda!' : 'Você é demais!');
+    }
+  });
+  R.tiles.forEach(t => {
+    if(!t.feito && agora > t.tHit + 320){ t.feito = true; t.res = 'errou'; R.combo = 0; R.fx.push({ txt:'ERROU', t:agora, cor:'#ff8a8a' }); }
+    if(!t.falou && !t.feito && agora > t.tHit - R.aprox*.45){ t.falou = true; if(!R.est['f'+t.tipo]){ R.est['f'+t.tipo] = 1; falar(RIT_TIPOS[t.tipo].fala); } }
+  });
+  if(agora > R.fim) fimRitmo();
+}
+function fimRitmo(){
+  const R = RIT; fase = 'fim'; if(temSom()) Som.ritmo(0,false); else enviar({t:'ritmo', on:false});
+  const f = R.acertos / R.tiles.length, n = f >= .8 ? 3 : f >= .55 ? 2 : f > .15 ? 1 : 0;
+  $('estrelas').textContent = '⭐'.repeat(n)+'☆'.repeat(3-n);
+  $('fimTitulo').textContent = n===3 ? 'Que dança incrível! 🎉' : n===2 ? 'Mandou bem! 👏' : 'Boa tentativa! 💪';
+  $('fimTexto').textContent = `${R.pontos} pontos · acertou ${R.acertos} de ${R.tiles.length} · melhor sequência ${R.melhor}`;
+  $('gesto').dataset.tx = '🙌 Levante os <b>dois braços</b> para dançar de novo'; $('gesto').innerHTML = $('gesto').dataset.tx;
+  $('fim').style.display='flex'; gestoDesde = 0; if(!SOLO) $('fimTv').style.display='none';
+  tocar('fim'); setTimeout(()=>falar(n>=2 ? 'Que dança incrível! Você arrasou!' : 'Vamos tentar de novo?'), 900);
+  enviar({t:'estado', s:'fim'});
+}
+function desenhaRitmo(W,H){
+  const R = RIT; if(!R) return;
+  const P = fundoImg(W,H), agora = performance.now(), fase_b = ((agora - R.t0)/R.beat) % 1, bate = 1 - Math.min(1, fase_b*2.2);
+  const pv = p => Math.pow(Math.max(0,Math.min(1.3,p)), 1.55) * V_RIT;
+  // linha de acerto
+  for(let l=0;l<3;l++){
+    const g = pos(P, l, V_RIT), s = g.w*(TILE+.06), y = g.y;
+    cx.save(); cx.globalAlpha = .45 + .4*bate; cx.lineWidth = Math.max(3, s*.04); cx.strokeStyle = ['#7cff6b','#ff6bd6','#ffd93d'][l];
+    cx.shadowColor = cx.strokeStyle; cx.shadowBlur = 24*bate + 8;
+    const r = s*.18; cx.beginPath(); cx.roundRect(g.x - s/2, y - s*.92, s, s*.92, r); cx.stroke(); cx.restore();
+  }
+  // blocos (do mais longe ao mais perto)
+  [...R.tiles].filter(t => !(t.feito && t.res !== 'errou')).sort((a,b) => b.tHit - a.tHit).forEach(t => {
+    const p = 1 - (t.tHit - agora)/R.aprox; if(p < 0 || p > 1.3) return;
+    const g = pos(P, t.lane, pv(p)), im = IMG['bloco_'+t.tipo]; if(!im) return;
+    sprite('bloco_'+t.tipo, g.x, g.y, g.w*TILE, t.res==='errou' ? .35 : 1);
+  });
+  // mascotes dançando no ritmo
+  const pulo = Math.abs(Math.sin((agora - R.t0)/R.beat*Math.PI)) * H*.035, mult = 1 + (agora - R.pulso < 220 ? .08 : 0);
+  sprite('raposa', W*.09, H*.7 - pulo, H*.3*mult);
+  sprite('urso', W*.91, H*.7 - (Math.abs(Math.cos((agora - R.t0)/R.beat*Math.PI))*H*.035), H*.3*mult);
+  // efeitos de texto
+  R.fx = R.fx.filter(f => agora - f.t < 800);
+  R.fx.forEach(f => { const k = (agora - f.t)/800; textoGrande(f.txt, W/2, H*.2 - k*H*.05, H*.085, f.cor); cx.globalAlpha = 1; });
+  // HUD
+  textoGrande('⭐ '+R.pontos, W*.14, H*.07, H*.06, '#ffd93d');
+  if(R.combo >= 2) textoGrande('COMBO x'+R.combo, W/2, H*.08, H*.07 + bate*H*.01, '#7cf5ff');
+  const ini = R.tiles[0].tHit, fim = R.tiles[R.tiles.length-1].tHit, prog = Math.max(0, Math.min(1, (agora - ini)/(fim - ini)));
+  cx.fillStyle='#00000066'; cx.fillRect(W*.3, H*.13, W*.4, H*.018); cx.fillStyle='#ffd93d'; cx.fillRect(W*.3, H*.13, W*.4*prog, H*.018);
+  // próximo gesto em destaque
+  const prox = R.tiles.find(t => !t.feito && t.tHit > agora - 200);
+  if(prox && prox.tHit - agora < R.aprox*.6) textoGrande(RIT_TIPOS[prox.tipo].nome, W/2, H*.3, H*.055, ['#7cff6b','#ff6bd6','#ffd93d'][prox.lane]);
+  if(agora < R.t0 + 8*R.beat - 800) textoGrande('Prepare-se…', W/2, H*.4, H*.08);
+}
+
 
 /* ---------- Modo Aventura: Floresta Encantada ---------- */
 let AVENTURA = false;
@@ -711,8 +835,9 @@ function quadro(){
     else if(fase==='jogo') jogoTick();
     else if(fase==='fim' || fase==='mapa') fimTick();
     else if(fase==='corrida') corridaTick();
+    else if(fase==='ritmo') ritmoTick();
   } else if(fase==='jogo' || fase==='ajuste' || fase==='corrida'){
-    $('aviso').textContent = '📱 Perdi o sinal do celular…'; if(estado) estado.ult = performance.now(); if(CR) CR.ult = performance.now();
+    $('aviso').textContent = '📱 Perdi o sinal do celular…'; if(estado) estado.ult = performance.now(); if(CR) CR.ult = performance.now(); if(RIT) RIT.ult = performance.now();
   }
   desenhaCena();
 }
