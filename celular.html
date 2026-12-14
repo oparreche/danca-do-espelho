@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#1b1464">
+<title>Dança do Espelho - Celular</title>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:#1b1464;color:#fff;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden}
+.tela{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;padding:24px}
+h1{margin:0;font-size:34px}
+p{margin:0;font-size:17px;max-width:420px;opacity:.9}
+input{font:inherit;font-size:44px;font-weight:900;text-align:center;text-transform:uppercase;width:5.2em;letter-spacing:6px;padding:8px;border-radius:18px;border:3px solid #ffd93d;background:#0003;color:#fff}
+button{font:inherit;font-weight:900;font-size:26px;border:0;border-radius:40px;padding:16px 38px;background:#ffd93d;color:#1b1464;box-shadow:0 6px 0 #c9a400}
+button:active{transform:translateY(4px);box-shadow:0 2px 0 #c9a400}
+button:disabled{opacity:.5}
+#cam{display:none}
+video{position:fixed;right:10px;bottom:10px;width:28vw;max-width:150px;border-radius:14px;border:3px solid #ffffff55;transform:scaleX(-1);object-fit:cover;aspect-ratio:3/4}
+#status{font-size:16px;opacity:.9;min-height:1.3em}
+</style>
+</head>
+<body>
+<div class="tela" id="tConectar">
+  <div style="font-size:60px">📱</div>
+  <h1>Celular da Dança</h1>
+  <p>Digite o código que aparece na TV</p>
+  <input id="cod" maxlength="4" autocomplete="off" autocapitalize="characters" placeholder="ABCD">
+  <button id="btnCon">Conectar</button>
+  <div id="status"></div>
+</div>
+
+<div class="tela" id="tJogo" style="display:none">
+  <div style="font-size:60px">✅</div>
+  <h1 id="tit">Conectado à TV</h1>
+  <p id="dica">Apoie o celular em pé (tripé ou estante), de frente para onde ela vai dançar, e afaste-se uns 2 metros. A câmera precisa ver o corpo inteiro.</p>
+  <button id="btnJogar">▶ Jogar</button>
+  <div id="status2"></div>
+  <video id="v" playsinline muted autoplay></video>
+</div>
+
+<script type="module">
+import { PoseLandmarker, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
+const $ = id => document.getElementById(id);
+const video = $('v');
+let conn, peer, landmarker, rodando = false, ultT = -1, actx;
+
+function beep(freqs, dur=.12, tipo='triangle', vol=.3){
+  try{ actx = actx || new (window.AudioContext||window.webkitAudioContext)(); const t = actx.currentTime;
+    freqs.forEach((f,i)=>{ const o=actx.createOscillator(), g=actx.createGain(); o.type=tipo; o.frequency.value=f;
+      g.gain.setValueAtTime(vol,t+i*dur); g.gain.exponentialRampToValueAtTime(.001,t+i*dur+dur);
+      o.connect(g).connect(actx.destination); o.start(t+i*dur); o.stop(t+i*dur+dur); }); }catch(e){}
+}
+const SONS = { acerto:()=>beep([523,659,784,1047]), erro:()=>beep([300,220],.18,'sawtooth',.15), fim:()=>beep([523,659,784,659,784,1047],.13) };
+
+const qs = new URLSearchParams(location.search);
+if(qs.get('c')) $('cod').value = qs.get('c');
+
+async function preparaModelo(){
+  const fileset = await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm");
+  const op = d => ({ baseOptions:{ modelAssetPath:"https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task", delegate:d }, runningMode:"VIDEO", numPoses:1 });
+  try{ landmarker = await PoseLandmarker.createFromOptions(fileset, op("GPU")); }
+  catch(e){ landmarker = await PoseLandmarker.createFromOptions(fileset, op("CPU")); }
+}
+
+async function conectar(){
+  const cod = $('cod').value.trim().toUpperCase();
+  if(cod.length !== 4){ $('status').textContent = 'O código tem 4 letras.'; return; }
+  $('btnCon').disabled = true;
+  try{
+    actx = actx || new (window.AudioContext||window.webkitAudioContext)();
+    $('status').textContent = 'Abrindo a câmera…';
+    const stream = await navigator.mediaDevices.getUserMedia({ video:{ facingMode:'user', width:{ideal:640}, height:{ideal:480} }, audio:false });
+    video.srcObject = stream; await video.play();
+    $('status').textContent = 'Carregando reconhecimento de movimentos…';
+    if(!landmarker) await preparaModelo();
+    $('status').textContent = 'Conectando à TV…';
+    await abrirConexao(cod);
+    $('tConectar').style.display='none'; $('tJogo').style.display='flex';
+    try{ if(navigator.wakeLock) await navigator.wakeLock.request('screen'); }catch(e){}
+    rodando = true; loop();
+  }catch(e){
+    console.error(e);
+    $('status').textContent = '⚠ ' + (e.message || e.type || e);
+    $('btnCon').disabled = false;
+  }
+}
+
+function abrirConexao(cod){
+  return new Promise((ok, falha) => {
+    peer = new Peer();
+    const lim = setTimeout(()=>falha(new Error('Não achei a TV. Confira o código e se os dois estão com internet.')), 15000);
+    peer.on('error', e => { clearTimeout(lim); falha(new Error(e.type==='peer-unavailable' ? 'Código não encontrado. Confira o que aparece na TV.' : 'Erro de rede: '+e.type)); });
+    peer.on('open', () => {
+      conn = peer.connect('danca-'+cod, { reliable:true });
+      conn.on('open', () => { clearTimeout(lim); ok(); });
+      conn.on('data', d => {
+        if(d.t==='som' && SONS[d.k]) SONS[d.k]();
+        if(d.t==='estado'){
+          const jog = d.s==='jogando';
+          $('btnJogar').textContent = jog ? '↻ Recomeçar' : (d.s==='fim' ? '↻ Jogar de novo' : '▶ Jogar');
+          $('dica').style.display = jog ? 'none' : 'block';
+          $('tit').textContent = jog ? 'Jogando…' : (d.s==='fim' ? 'Fim de jogo!' : 'Conectado à TV');
+        }
+      });
+      conn.on('close', () => { $('tit').textContent='Conexão perdida'; $('status2').textContent='Recarregue a página e conecte de novo.'; rodando=false; });
+    });
+  });
+}
+
+$('btnCon').onclick = conectar;
+$('btnJogar').onclick = () => { try{ actx && actx.resume(); }catch(e){} if(conn && conn.open) conn.send({t:'iniciar'}); };
+
+function loop(){
+  if(!rodando) return;
+  requestAnimationFrame(loop);
+  if(video.readyState < 2 || video.currentTime === ultT) return;
+  ultT = video.currentTime;
+  if(!conn || !conn.open) return;
+  const dc = conn.dataChannel; if(dc && dc.bufferedAmount > 65536) return;
+  const r = landmarker.detectForVideo(video, performance.now());
+  if(r.landmarks && r.landmarks.length){
+    const p = r.landmarks[0].map(q => [Math.round(q.x*1000)/1000, Math.round(q.y*1000)/1000, Math.round((q.visibility ?? 1)*100)/100]);
+    conn.send({ t:'q', w:video.videoWidth, h:video.videoHeight, p });
+    $('status2').textContent = '';
+  } else $('status2').textContent = 'Não estou vendo ninguém na câmera';
+}
+</script>
+</body>
+</html>

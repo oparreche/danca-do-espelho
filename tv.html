@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dança do Espelho - TV</title>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:#1b1464;color:#fff;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;cursor:none}
+#cv{position:fixed;inset:0;width:100%;height:100%}
+.top{position:fixed;top:0;left:0;right:0;display:flex;justify-content:space-between;padding:1.5vh 3vw;font-weight:900;font-size:4vh;text-shadow:0 2px 6px #000}
+.card{position:fixed;left:3vw;top:12vh;background:rgba(27,20,100,.85);border:.6vh solid #ffd93d;border-radius:3vh;padding:2vh 2vw;text-align:center;width:24vw;display:none}
+.card canvas{width:15vh;height:19vh;display:block;margin:0 auto}
+.card .nome{font-size:4.2vh;font-weight:900;color:#ffd93d;line-height:1.1}
+.bar{height:2vh;background:#ffffff33;border-radius:2vh;margin-top:1.5vh;overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:#4cd964;transition:width .08s}
+.tempo{position:fixed;left:0;right:0;bottom:0;height:1.4vh;background:#ffffff22;display:none}
+.tempo i{display:block;height:100%;width:100%;background:#ff7a59}
+#msg{position:fixed;left:0;right:0;top:42%;text-align:center;font-size:12vh;font-weight:900;text-shadow:0 .5vh 2vh #000;opacity:0;transition:opacity .2s,transform .2s;transform:scale(.7)}
+#msg.on{opacity:1;transform:scale(1)}
+#aviso{position:fixed;left:0;right:0;bottom:4vh;text-align:center;font-size:3.6vh;font-weight:800;text-shadow:0 2px 6px #000}
+.tela{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2.5vh;text-align:center;padding:3vh;background:radial-gradient(circle at 50% 20%,#4b3bd6,#1b1464 70%)}
+.tela h1{font-size:9vh;margin:0}
+.tela p{margin:0;font-size:3.4vh;max-width:70vw;opacity:.95}
+.codigo{font-size:16vh;font-weight:900;letter-spacing:2vh;color:#ffd93d;background:#0003;border-radius:3vh;padding:1vh 4vh}
+.estrelas{font-size:14vh;letter-spacing:1vh}
+#fim{display:none}
+</style>
+</head>
+<body>
+<canvas id="cv"></canvas>
+<div class="top" id="top" style="display:none"><span id="pontos">⭐ 0</span><span id="rodada">1/10</span></div>
+<div class="card" id="card">
+  <canvas id="fig" width="240" height="300"></canvas>
+  <div class="nome" id="nome">...</div>
+  <div class="bar"><i id="hold"></i></div>
+</div>
+<div id="msg"></div>
+<div id="aviso"></div>
+<div class="tempo" id="tempoBox"><i id="tempo"></i></div>
+
+<div class="tela" id="espera">
+  <div style="font-size:12vh">💃🕺</div>
+  <h1>Dança do Espelho</h1>
+  <div class="codigo" id="codigo">····</div>
+  <p id="instr">Abra no celular:<br><b id="urlCel"></b><br>e digite o código acima</p>
+</div>
+
+<div class="tela" id="pronto" style="display:none">
+  <div style="font-size:12vh">✅</div>
+  <h1>Celular conectado!</h1>
+  <p>Coloque o celular em pé, de frente para você, e afaste-se uns 2 metros.<br>Aperte <b>Jogar</b> no celular.</p>
+</div>
+
+<div class="tela" id="fim">
+  <div class="estrelas" id="estrelas"></div>
+  <h1 id="fimTitulo"></h1>
+  <p id="fimTexto"></p>
+  <p>Aperte <b>Jogar</b> no celular para jogar de novo</p>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const cv = $('cv'), cx = cv.getContext('2d');
+const fig = $('fig'), fctx = fig.getContext('2d');
+function ajusta(){ cv.width = innerWidth; cv.height = innerHeight; }
+addEventListener('resize', ajusta); ajusta();
+
+/* ---------- Geometria ---------- */
+const dist = (a,b) => Math.hypot(a.x-b.x, a.y-b.y);
+const ang = (a,b,c) => { const v1={x:a.x-b.x,y:a.y-b.y}, v2={x:c.x-b.x,y:c.y-b.y};
+  const d=v1.x*v2.x+v1.y*v2.y, m=Math.hypot(v1.x,v1.y)*Math.hypot(v2.x,v2.y)||1;
+  return Math.acos(Math.max(-1,Math.min(1,d/m)))*180/Math.PI; };
+const vis = (p, ...ids) => ids.every(i => p[i] && (p[i].visibility ?? 1) > .45);
+
+const POSES = [
+  { id:'cima', nome:'Braços pra cima!', corpo:false,
+    fig:{pD:[.55,-1.7],cD:[.5,-1.15],pE:[-.55,-1.7],cE:[-.5,-1.15]},
+    teste:(p,sw)=> vis(p,0,15,16) && p[15].y < p[0].y - .2*sw && p[16].y < p[0].y - .2*sw },
+  { id:'T', nome:'Abra os braços!', corpo:false,
+    fig:{pD:[1.7,-.62],cD:[1.1,-.62],pE:[-1.7,-.62],cE:[-1.1,-.62]},
+    teste:(p,sw)=> vis(p,11,12,15,16) && Math.abs(p[15].y-p[11].y)<.55*sw && Math.abs(p[16].y-p[12].y)<.55*sw
+                   && Math.abs(p[15].x-p[11].x)>.9*sw && Math.abs(p[16].x-p[12].x)>.9*sw },
+  { id:'direita', nome:'Mão direita no alto!', corpo:false,
+    fig:{pD:[.6,-1.7],cD:[.55,-1.15],pE:[-.55,0],cE:[-.5,-.2]},
+    teste:(p,sw)=> vis(p,0,11,15,16) && p[16].y < p[0].y - .2*sw && p[15].y > p[11].y + .3*sw },
+  { id:'esquerda', nome:'Mão esquerda no alto!', corpo:false,
+    fig:{pE:[-.6,-1.7],cE:[-.55,-1.15],pD:[.55,0],cD:[.5,-.2]},
+    teste:(p,sw)=> vis(p,0,12,15,16) && p[15].y < p[0].y - .2*sw && p[16].y > p[12].y + .3*sw },
+  { id:'cabeca', nome:'Mãos na cabeça!', corpo:false,
+    fig:{pD:[.2,-1.1],cD:[.75,-.95],pE:[-.2,-1.1],cE:[-.75,-.95]},
+    teste:(p,sw)=> vis(p,0,15,16) && dist(p[15],p[0])<1.0*sw && dist(p[16],p[0])<1.0*sw },
+  { id:'cintura', nome:'Mãos na cintura!', corpo:true,
+    fig:{pD:[.35,.15],cD:[.85,-.2],pE:[-.35,.15],cE:[-.85,-.2]},
+    teste:(p,sw)=> vis(p,15,16,23,24) && dist(p[15],p[23])<.8*sw && dist(p[16],p[24])<.8*sw },
+  { id:'palmas', nome:'Bata palmas!', corpo:false, palmas:true,
+    fig:{pD:[.1,-.4],cD:[.6,-.1],pE:[-.1,-.4],cE:[-.6,-.1]} },
+  { id:'agachar', nome:'Agache!', corpo:true,
+    fig:{pD:[.4,-.1],cD:[.65,-.3],pE:[-.4,-.1],cE:[-.65,-.3],jD:[.6,.55],jE:[-.6,.55],agachado:true},
+    teste:(p)=> vis(p,23,24,25,26,27,28) && (ang(p[23],p[25],p[27]) + ang(p[24],p[26],p[28]))/2 < 130 },
+  { id:'pular', nome:'Pule!', corpo:true, pulo:true,
+    fig:{pD:[.8,-1.5],cD:[.65,-1.1],pE:[-.8,-1.5],cE:[-.65,-1.1],pulando:true},
+    teste:(p,sw,ctx)=> ctx.pulou },
+];
+
+function desenhaBoneco(pose){
+  const c = fctx, W = fig.width, H = fig.height;
+  c.clearRect(0,0,W,H);
+  const f = pose.fig, esc = 62, ox = W/2, oy = f.pulando ? 150 : 120;
+  const X = x => ox + x*esc, Y = y => oy + y*esc + (f.agachado ? 38 : 0);
+  c.lineCap='round'; c.lineJoin='round'; c.strokeStyle='#fff'; c.fillStyle='#fff';
+  const linha=(pts,w=12)=>{c.lineWidth=w;c.beginPath();c.moveTo(X(pts[0][0]),Y(pts[0][1]));for(let i=1;i<pts.length;i++)c.lineTo(X(pts[i][0]),Y(pts[i][1]));c.stroke();};
+  c.beginPath();c.arc(X(0),Y(-1.1),24,0,7);c.fill();
+  linha([[0,-.75],[0,.35]],14);
+  linha([[.35,-.62],f.cD,f.pD],12); linha([[-.35,-.62],f.cE,f.pE],12);
+  const jD=f.jD||[.3,1.0], jE=f.jE||[-.3,1.0];
+  const pD=f.agachado?[.3,1.1]:[.35,1.75], pE=f.agachado?[-.3,1.1]:[-.35,1.75];
+  linha([[.2,.35],jD,pD],13); linha([[-.2,.35],jE,pE],13);
+}
+
+/* ---------- Esqueleto na TV (imagem de espelho) ---------- */
+const LIGACOES = [[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],[23,25],[25,27],[24,26],[26,28]];
+let ultimo = null, ultimoT = 0;
+
+function desenhaCena(ok){
+  const W = cv.width, H = cv.height;
+  const g = cx.createRadialGradient(W/2,H*.3,H*.1,W/2,H/2,H);
+  g.addColorStop(0,'#3a2fb8'); g.addColorStop(1,'#120c4a');
+  cx.fillStyle = g; cx.fillRect(0,0,W,H);
+  if(!ultimo) return;
+  const ar = ultimo.w / ultimo.h;
+  let ch = H*.88, cw = ch*ar; if(cw > W*.6){ cw = W*.6; ch = cw/ar; }
+  const x0 = (W-cw)/2 + (estado && estado.pose ? W*.06 : 0), y0 = H*.08;
+  cx.fillStyle='#ffffff10'; cx.strokeStyle='#ffffff30'; cx.lineWidth=3;
+  cx.beginPath(); cx.roundRect(x0,y0,cw,ch,24); cx.fill(); cx.stroke();
+  const p = ultimo.p;
+  const P = i => ({ x:x0 + (1-p[i].x)*cw, y:y0 + p[i].y*ch, v:p[i].visibility });
+  const cor = ok ? '#4cd964' : '#ffffff', cor2 = ok ? '#4cd964' : '#ffd93d';
+  cx.lineCap='round'; cx.lineWidth = Math.max(8, cw/38); cx.strokeStyle = cor;
+  LIGACOES.forEach(([a,b])=>{ if(p[a].visibility>.4 && p[b].visibility>.4){ const A=P(a),B=P(b); cx.beginPath(); cx.moveTo(A.x,A.y); cx.lineTo(B.x,B.y); cx.stroke(); } });
+  // cabeça
+  if(p[0].visibility>.4){
+    const N = P(0), sw = Math.max(.05, dist(p[11],p[12]))*cw;
+    cx.fillStyle = cor; cx.beginPath(); cx.arc(N.x, N.y, sw*.42, 0, 7); cx.fill();
+  }
+  cx.fillStyle = cor2;
+  [13,14,15,16,25,26,27,28].forEach(i=>{ if(p[i].visibility>.4){ const q=P(i); cx.beginPath(); cx.arc(q.x,q.y,Math.max(8,cw/30),0,7); cx.fill(); } });
+}
+
+/* ---------- Jogo ---------- */
+const RODADAS = 10, TEMPO_RODADA = 7000, HOLD = 500;
+let estado = null, jogando = false;
+const filaHist = [];
+
+function novoJogo(){
+  const ordem = [];
+  while(ordem.length < RODADAS){
+    [...POSES].sort(()=>Math.random()-.5).forEach(p=>{ if(ordem.length<RODADAS && p !== ordem[ordem.length-1]) ordem.push(p); });
+  }
+  estado = { ordem, i:-1, pontos:0, acertos:0, ult:performance.now() };
+  ['espera','pronto','fim'].forEach(i=>$(i).style.display='none');
+  $('top').style.display='flex'; $('card').style.display='block'; $('tempoBox').style.display='block';
+  $('pontos').textContent='⭐ 0';
+  jogando = true; msg('Vamos lá! 🎶',1200); proxima();
+  enviar({t:'estado', s:'jogando'});
+}
+function proxima(){
+  const s = estado; s.i++;
+  if(s.i >= RODADAS) return terminar();
+  const pose = s.ordem[s.i];
+  Object.assign(s, { pose, hold:0, iniRodada:performance.now(), fimRodadaAte:0, pulou:false, palmasAbriu:false });
+  filaHist.length = 0;
+  $('nome').textContent = pose.nome; $('rodada').textContent = (s.i+1)+'/'+RODADAS; $('hold').style.width='0';
+  desenhaBoneco(pose);
+}
+function msg(t, ms=900){ const m=$('msg'); m.textContent=t; m.classList.add('on'); clearTimeout(msg.t); msg.t=setTimeout(()=>m.classList.remove('on'),ms); }
+function terminar(){
+  const s = estado; jogando = false;
+  $('top').style.display='none'; $('card').style.display='none'; $('tempoBox').style.display='none'; $('aviso').textContent='';
+  const pct = s.acertos/RODADAS, n = pct>=.8?3: pct>=.5?2: pct>0?1:0;
+  $('estrelas').textContent = '⭐'.repeat(n)+'☆'.repeat(3-n);
+  $('fimTitulo').textContent = n===3?'Incrível! 🎉': n===2?'Muito bem! 👏':'Boa tentativa! 💪';
+  $('fimTexto').textContent = `Acertou ${s.acertos} de ${RODADAS} poses · ${s.pontos} pontos`;
+  $('fim').style.display='flex';
+  enviar({t:'som',k:'fim'}); enviar({t:'estado',s:'fim'});
+}
+
+function atualiza(p){
+  const s = estado, agora = performance.now(), dt = Math.min(100, agora - s.ult); s.ult = agora;
+  if(!s.pose) return false;
+  if(s.fimRodadaAte){ if(agora >= s.fimRodadaAte) proxima(); return false; }
+  const sw = Math.max(.05, dist(p[11],p[12]));
+  if(!vis(p,11,12)){ $('aviso').textContent='📷 Mostre o corpo para a câmera'; return false; }
+  const corpoOk = vis(p,23,24,25,26,27,28);
+  $('aviso').textContent = (s.pose.corpo && !corpoOk) ? '↔ Afaste-se para a câmera ver as pernas' : '';
+  if(s.pose.pulo && vis(p,23,24)){
+    const y = (p[23].y+p[24].y)/2;
+    filaHist.push([agora,y]); while(filaHist.length && agora-filaHist[0][0] > 1200) filaHist.shift();
+    if(Math.max(...filaHist.map(h=>h[1])) - y > .55*sw) s.pulou = true;
+  }
+  let ok;
+  if(s.pose.palmas){
+    const d = vis(p,15,16) ? dist(p[15],p[16]) : 9;
+    if(d > .9*sw) s.palmasAbriu = true;
+    ok = d < .55*sw && s.palmasAbriu;
+  } else ok = s.pose.teste(p, sw, { pulou:s.pulou });
+  const instant = s.pose.pulo || s.pose.palmas;
+  if(ok) s.hold += dt; else s.hold = Math.max(0, s.hold - dt*1.5);
+  $('hold').style.width = ((instant ? (ok?1:0) : Math.min(1, s.hold/HOLD))*100)+'%';
+  const restante = Math.max(0, 1 - (agora - s.iniRodada)/TEMPO_RODADA);
+  $('tempo').style.width = (restante*100)+'%';
+  if(s.hold >= (instant ? 1 : HOLD)){
+    s.pontos += 100 + Math.round(50*restante); s.acertos++;
+    $('pontos').textContent = '⭐ '+s.pontos;
+    msg(['Muito bem! 🎉','Isso! 👏','Show! 🌟','Perfeito! 💃'][Math.floor(Math.random()*4)]);
+    enviar({t:'som',k:'acerto'}); s.fimRodadaAte = agora+1100;
+  } else if(restante <= 0){ msg('Quase! 😊'); enviar({t:'som',k:'erro'}); s.fimRodadaAte = agora+900; }
+  return ok;
+}
+
+let ok = false;
+function quadro(){
+  requestAnimationFrame(quadro);
+  const velho = performance.now() - ultimoT > 1500;
+  if(jogando && ultimo && !velho){ ok = !!atualiza(ultimo.p); }
+  else if(jogando && velho){ $('aviso').textContent = '📱 Perdi o sinal do celular…'; if(estado) estado.ult = performance.now(); ok=false; }
+  desenhaCena(ok);
+}
+quadro();
+
+/* ---------- Rede (PeerJS) ---------- */
+let conn = null;
+function enviar(o){ try{ if(conn && conn.open) conn.send(o); }catch(e){} }
+const LETRAS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+function criaPeer(){
+  const cod = Array.from({length:4},()=>LETRAS[Math.floor(Math.random()*LETRAS.length)]).join('');
+  const peer = new Peer('danca-'+cod);
+  peer.on('open', () => { $('codigo').textContent = cod; });
+  peer.on('error', e => { if(e.type==='unavailable-id'){ peer.destroy(); criaPeer(); } else { $('instr').textContent='Erro de rede: '+e.type; } });
+  peer.on('connection', c => {
+    conn = c;
+    c.on('open', () => { if(!jogando){ ['espera','fim'].forEach(i=>$(i).style.display='none'); $('pronto').style.display='flex'; } enviar({t:'estado', s: jogando?'jogando':'pronto'}); });
+    c.on('data', d => {
+      if(d.t === 'q'){ ultimo = { w:d.w, h:d.h, p:d.p.map(a=>({x:a[0],y:a[1],visibility:a[2]})) }; ultimoT = performance.now(); }
+      else if(d.t === 'iniciar'){ novoJogo(); }
+    });
+    c.on('close', () => { if(!jogando){ $('pronto').style.display='none'; $('fim').style.display='none'; $('espera').style.display='flex'; } });
+  });
+  peer.on('disconnected', () => { try{ peer.reconnect(); }catch(e){} });
+}
+$('urlCel').textContent = location.origin + location.pathname.replace(/tv\.html$/,'') + 'celular.html';
+criaPeer();
+addEventListener('keydown', e => { if(e.key==='Enter' && !jogando && conn && conn.open) novoJogo(); });
+</script>
+</body>
+</html>
