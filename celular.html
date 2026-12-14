@@ -19,6 +19,7 @@ button:active{transform:translateY(4px);box-shadow:0 2px 0 #c9a400}
 button:disabled{opacity:.5}
 #cam{display:none}
 video{position:fixed;right:10px;bottom:10px;width:28vw;max-width:150px;border-radius:14px;border:3px solid #ffffff55;transform:scaleX(-1);object-fit:cover;aspect-ratio:3/4}
+.niveis{display:flex;gap:8px}.niveis button{font-size:18px;padding:10px 16px;background:#ffffff22;color:#fff;box-shadow:none}.niveis button.on{background:#ffd93d;color:#1b1464}
 #status{font-size:16px;opacity:.9;min-height:1.3em}
 </style>
 </head>
@@ -36,6 +37,7 @@ video{position:fixed;right:10px;bottom:10px;width:28vw;max-width:150px;border-ra
   <div style="font-size:60px">✅</div>
   <h1 id="tit">Conectado à TV</h1>
   <p id="dica">Apoie o celular em pé (tripé ou estante), de frente para onde ela vai dançar, e afaste-se uns 2 metros. A câmera precisa ver o corpo inteiro.</p>
+  <div class="niveis" id="niveis"><button data-n="1">⭐ Fácil</button><button data-n="2" class="on">⭐⭐ Médio</button><button data-n="3">⭐⭐⭐ Difícil</button></div>
   <button id="btnJogar">▶ Jogar</button>
   <div id="status2"></div>
   <video id="v" playsinline muted autoplay></video>
@@ -106,8 +108,10 @@ function abrirConexao(cod){
   });
 }
 
+let nivel = 2;
+document.querySelectorAll('#niveis button').forEach(b => b.onclick = () => { nivel = +b.dataset.n; document.querySelectorAll('#niveis button').forEach(x => x.classList.toggle('on', x===b)); });
 $('btnCon').onclick = conectar;
-$('btnJogar').onclick = () => { Som.pronto(); if(conn && conn.open) conn.send({t:'iniciar'}); };
+$('btnJogar').onclick = () => { Som.pronto(); if(conn && conn.open) conn.send({t:'iniciar', nivel:nivel}); };
 
 function loop(){
   if(!rodando) return;

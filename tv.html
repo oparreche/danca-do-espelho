@@ -86,36 +86,72 @@ const ang = (a,b,c) => { const v1={x:a.x-b.x,y:a.y-b.y}, v2={x:c.x-b.x,y:c.y-b.y
 const vis = (p, ...ids) => ids.every(i => p[i] && (p[i].visibility ?? 1) > .45);
 
 const POSES = [
-  { id:'cima', nome:'Braços pra cima!', corpo:false,
+  { id:'cima', n:1, nome:'Braços pra cima!', corpo:false,
     fig:{pD:[.55,-1.7],cD:[.5,-1.15],pE:[-.55,-1.7],cE:[-.5,-1.15]},
     teste:(p,sw)=> vis(p,0,15,16) && p[15].y < p[0].y - .2*sw && p[16].y < p[0].y - .2*sw },
-  { id:'T', nome:'Abra os braços!', corpo:false,
+  { id:'T', n:1, nome:'Abra os braços!', corpo:false,
     fig:{pD:[1.7,-.62],cD:[1.1,-.62],pE:[-1.7,-.62],cE:[-1.1,-.62]},
     teste:(p,sw)=> vis(p,11,12,15,16) && Math.abs(p[15].y-p[11].y)<.55*sw && Math.abs(p[16].y-p[12].y)<.55*sw
                    && Math.abs(p[15].x-p[11].x)>.9*sw && Math.abs(p[16].x-p[12].x)>.9*sw },
-  { id:'direita', nome:'Mão direita no alto!', corpo:false,
+  { id:'direita', n:1, nome:'Mão direita no alto!', corpo:false,
     fig:{pD:[.6,-1.7],cD:[.55,-1.15],pE:[-.55,0],cE:[-.5,-.2]},
     teste:(p,sw)=> vis(p,0,11,15,16) && p[16].y < p[0].y - .2*sw && p[15].y > p[11].y + .3*sw },
-  { id:'esquerda', nome:'Mão esquerda no alto!', corpo:false,
+  { id:'esquerda', n:1, nome:'Mão esquerda no alto!', corpo:false,
     fig:{pE:[-.6,-1.7],cE:[-.55,-1.15],pD:[.55,0],cD:[.5,-.2]},
     teste:(p,sw)=> vis(p,0,12,15,16) && p[15].y < p[0].y - .2*sw && p[16].y > p[12].y + .3*sw },
-  { id:'cabeca', nome:'Mãos na cabeça!', corpo:false,
+  { id:'cabeca', n:1, nome:'Mãos na cabeça!', corpo:false,
     fig:{pD:[.2,-1.1],cD:[.75,-.95],pE:[-.2,-1.1],cE:[-.75,-.95]},
     teste:(p,sw)=> vis(p,0,15,16) && dist(p[15],p[0])<1.0*sw && dist(p[16],p[0])<1.0*sw },
-  { id:'cintura', nome:'Mãos na cintura!', corpo:true,
+  { id:'cintura', n:1, nome:'Mãos na cintura!', corpo:true,
     fig:{pD:[.35,.15],cD:[.85,-.2],pE:[-.35,.15],cE:[-.85,-.2]},
     teste:(p,sw)=> vis(p,15,16,23,24) && dist(p[15],p[23])<.8*sw && dist(p[16],p[24])<.8*sw },
-  { id:'palmas', nome:'Bata palmas!', corpo:false, palmas:true,
+  { id:'palmas', n:1, nome:'Bata palmas!', corpo:false, palmas:true,
     fig:{pD:[.1,-.4],cD:[.6,-.1],pE:[-.1,-.4],cE:[-.6,-.1]} },
-  { id:'agachar', nome:'Agache!', corpo:true,
+  { id:'agachar', n:2, nome:'Agache!', corpo:true,
     fig:{pD:[.4,-.1],cD:[.65,-.3],pE:[-.4,-.1],cE:[-.65,-.3],jD:[.6,.55],jE:[-.6,.55],agachado:true},
     teste:(p)=> vis(p,23,24,25,26,27,28) && (ang(p[23],p[25],p[27]) + ang(p[24],p[26],p[28]))/2 < 130 },
-  { id:'pular', nome:'Pule!', corpo:true, pulo:true,
+  { id:'pular', n:2, nome:'Pule!', corpo:true, pulo:true,
     fig:{pD:[.8,-1.5],cD:[.65,-1.1],pE:[-.8,-1.5],cE:[-.65,-1.1],pulando:true},
     teste:(p,sw,ctx)=> ctx.pulou },
+  { id:'abracar', n:1, nome:'Abrace você mesmo!', corpo:false,
+    fig:{pD:[-.35,-.75],cD:[.15,-.3],pE:[.35,-.75],cE:[-.15,-.3]},
+    teste:(p,sw)=> vis(p,11,12,15,16) && dist(p[15],p[12])<.9*sw && dist(p[16],p[11])<.9*sw },
+  { id:'V', n:1, nome:'Faça um V com os braços!', corpo:false,
+    fig:{pD:[1.15,-1.7],cD:[.75,-1.15],pE:[-1.15,-1.7],cE:[-.75,-1.15]},
+    teste:(p,sw)=> vis(p,0,15,16) && p[15].y<p[0].y-.1*sw && p[16].y<p[0].y-.1*sw && dist(p[15],p[16])>1.7*sw },
+  { id:'ombros', n:1, nome:'Mãos nos ombros!', corpo:false,
+    fig:{pD:[.35,-.7],cD:[.95,-.35],pE:[-.35,-.7],cE:[-.95,-.35]},
+    teste:(p,sw)=> vis(p,11,12,15,16) && dist(p[15],p[11])<.6*sw && dist(p[16],p[12])<.6*sw },
+  { id:'ladoD', n:2, nome:'Aponte o braço direito pro lado!', corpo:false,
+    fig:{pD:[1.7,-.62],cD:[1.1,-.62],pE:[-.45,.1],cE:[-.5,-.3]},
+    teste:(p,sw)=> vis(p,11,12,15,16) && Math.abs(p[16].y-p[12].y)<.55*sw && Math.abs(p[16].x-p[12].x)>.9*sw && p[15].y>p[11].y+.7*sw },
+  { id:'ladoE', n:2, nome:'Aponte o braço esquerdo pro lado!', corpo:false,
+    fig:{pE:[-1.7,-.62],cE:[-1.1,-.62],pD:[.45,.1],cD:[.5,-.3]},
+    teste:(p,sw)=> vis(p,11,12,15,16) && Math.abs(p[15].y-p[11].y)<.55*sw && Math.abs(p[15].x-p[11].x)>.9*sw && p[16].y>p[12].y+.7*sw },
+  { id:'juntasAlto', n:2, nome:'Junte as mãos no alto!', corpo:false,
+    fig:{pD:[.08,-1.8],cD:[.55,-1.3],pE:[-.08,-1.8],cE:[-.55,-1.3]},
+    teste:(p,sw)=> vis(p,0,15,16) && p[15].y<p[0].y-.2*sw && p[16].y<p[0].y-.2*sw && dist(p[15],p[16])<.5*sw },
+  { id:'inclinaD', n:2, nome:'Incline para a direita!', corpo:true,
+    fig:{pD:[.4,.1],cD:[.5,-.3],pE:[-.4,.1],cE:[-.5,-.3],incl:1},
+    teste:(p,sw)=> vis(p,0,23,24) && (p[23].x+p[24].x)/2 - p[0].x > .55*sw },
+  { id:'inclinaE', n:2, nome:'Incline para a esquerda!', corpo:true,
+    fig:{pD:[.4,.1],cD:[.5,-.3],pE:[-.4,.1],cE:[-.5,-.3],incl:-1},
+    teste:(p,sw)=> vis(p,0,23,24) && p[0].x - (p[23].x+p[24].x)/2 > .55*sw },
+  { id:'maosJoelhos', n:2, nome:'Mãos nos joelhos!', corpo:true,
+    fig:{pD:[.6,.55],cD:[.7,.1],pE:[-.6,.55],cE:[-.7,.1],jD:[.6,.55],jE:[-.6,.55],agachado:true},
+    teste:(p,sw)=> vis(p,15,16,25,26,23,24) && dist(p[15],p[25])<.6*sw && dist(p[16],p[26])<.6*sw && p[15].y>p[23].y && p[16].y>p[24].y },
+  { id:'joelhoD', n:3, nome:'Levante o joelho direito!', corpo:true,
+    fig:{pD:[1.3,-.35],cD:[.95,-.5],pE:[-1.3,-.35],cE:[-.95,-.5],jD:[.65,.3],fD:[.6,1.0]},
+    teste:(p)=> vis(p,24,26) && (p[26].y-p[24].y) < .6*dist(p[24],p[26]) },
+  { id:'joelhoE', n:3, nome:'Levante o joelho esquerdo!', corpo:true,
+    fig:{pD:[1.3,-.35],cD:[.95,-.5],pE:[-1.3,-.35],cE:[-.95,-.5],jE:[-.65,.3],fE:[-.6,1.0]},
+    teste:(p)=> vis(p,23,25) && (p[25].y-p[23].y) < .6*dist(p[23],p[25]) },
+  { id:'estrela', n:3, nome:'Faça uma estrela!', corpo:true,
+    fig:{pD:[1.15,-1.7],cD:[.75,-1.15],pE:[-1.15,-1.7],cE:[-.75,-1.15],jD:[.7,1.0],fD:[1.1,1.75],jE:[-.7,1.0],fE:[-1.1,1.75]},
+    teste:(p,sw)=> vis(p,0,15,16,27,28) && p[15].y<p[0].y-.1*sw && p[16].y<p[0].y-.1*sw && dist(p[27],p[28])>1.7*sw },
 ];
 
-const FALA = {cima:'Levante os dois braços para cima!',T:'Abra os braços, como um avião!',direita:'Levante só a mão direita!',esquerda:'Levante só a mão esquerda!',cabeca:'Coloque as duas mãos na cabeça!',cintura:'Coloque as mãos na cintura!',palmas:'Bata palmas!',agachar:'Agache, dobrando os joelhos!',pular:'Pule bem alto!'};
+const FALA = {abracar:'Cruze os braços e abrace você mesmo!',V:'Levante os braços fazendo um V, bem abertos!',ombros:'Coloque as mãos nos ombros!',ladoD:'Estique o braço direito para o lado!',ladoE:'Estique o braço esquerdo para o lado!',juntasAlto:'Junte as mãos lá em cima, acima da cabeça!',inclinaD:'Incline o corpo para a direita!',inclinaE:'Incline o corpo para a esquerda!',maosJoelhos:'Dobre o corpo e coloque as mãos nos joelhos!',joelhoD:'Levante o joelho direito!',joelhoE:'Levante o joelho esquerdo!',estrela:'Faça uma estrela! Braços e pernas bem abertos!',cima:'Levante os dois braços para cima!',T:'Abra os braços, como um avião!',direita:'Levante só a mão direita!',esquerda:'Levante só a mão esquerda!',cabeca:'Coloque as duas mãos na cabeça!',cintura:'Coloque as mãos na cintura!',palmas:'Bata palmas!',agachar:'Agache, dobrando os joelhos!',pular:'Pule bem alto!'};
 const ELOGIOS = ['Muito bem!','Isso aí!','Show!','Perfeito!','Arrasou!'];
 let ultFala = 0;
 function temSom(){ return Som.pronto(); }
@@ -126,14 +162,15 @@ function desenhaBoneco(pose){
   const c = fctx, W = fig.width, H = fig.height;
   c.clearRect(0,0,W,H);
   const f = pose.fig, esc = 62, ox = W/2, oy = f.pulando ? 150 : 120;
-  const X = x => ox + x*esc, Y = y => oy + y*esc + (f.agachado ? 38 : 0);
+  const X = (x,y) => ox + x*esc + (f.incl ? f.incl*Math.max(0,.4-y)*.5*esc : 0);
+  const Y = y => oy + y*esc + (f.agachado ? 38 : 0);
   c.lineCap='round'; c.lineJoin='round'; c.strokeStyle='#fff'; c.fillStyle='#fff';
-  const linha=(pts,w=12)=>{c.lineWidth=w;c.beginPath();c.moveTo(X(pts[0][0]),Y(pts[0][1]));for(let i=1;i<pts.length;i++)c.lineTo(X(pts[i][0]),Y(pts[i][1]));c.stroke();};
-  c.beginPath();c.arc(X(0),Y(-1.1),24,0,7);c.fill();
+  const linha=(pts,w=12)=>{c.lineWidth=w;c.beginPath();c.moveTo(X(pts[0][0],pts[0][1]),Y(pts[0][1]));for(let i=1;i<pts.length;i++)c.lineTo(X(pts[i][0],pts[i][1]),Y(pts[i][1]));c.stroke();};
+  c.beginPath();c.arc(X(0,-1.1),Y(-1.1),24,0,7);c.fill();
   linha([[0,-.75],[0,.35]],14);
   linha([[.35,-.62],f.cD,f.pD],12); linha([[-.35,-.62],f.cE,f.pE],12);
   const jD=f.jD||[.3,1.0], jE=f.jE||[-.3,1.0];
-  const pD=f.agachado?[.3,1.1]:[.35,1.75], pE=f.agachado?[-.3,1.1]:[-.35,1.75];
+  const pD=f.fD||(f.agachado?[.3,1.1]:[.35,1.75]), pE=f.fE||(f.agachado?[-.3,1.1]:[-.35,1.75]);
   linha([[.2,.35],jD,pD],13); linha([[-.2,.35],jE,pE],13);
 }
 
@@ -167,19 +204,27 @@ function desenhaCena(ok){
 }
 
 /* ---------- Jogo ---------- */
-const RODADAS = 10, TEMPO_RODADA = 7000, HOLD = 500;
+let RODADAS = 10, TEMPO_RODADA = 7000, HOLD = 500, NIVEL = 2;
+const NIVEIS = {
+  1:{nome:'Fácil',    estrelas:'⭐',     rodadas:8,  tempo:9000, hold:400},
+  2:{nome:'Médio',    estrelas:'⭐⭐',   rodadas:10, tempo:7000, hold:500},
+  3:{nome:'Difícil',  estrelas:'⭐⭐⭐', rodadas:12, tempo:5000, hold:600},
+};
 let estado = null, jogando = false;
 const filaHist = [];
 
-function novoJogo(){
+function novoJogo(nivel){
+  NIVEL = NIVEIS[nivel] ? nivel : NIVEL;
+  const cfg = NIVEIS[NIVEL]; RODADAS = cfg.rodadas; TEMPO_RODADA = cfg.tempo; HOLD = cfg.hold;
+  const pool = POSES.filter(p => p.n <= NIVEL);
   const ordem = [];
   while(ordem.length < RODADAS){
-    [...POSES].sort(()=>Math.random()-.5).forEach(p=>{ if(ordem.length<RODADAS && p !== ordem[ordem.length-1]) ordem.push(p); });
+    [...pool].sort(()=>Math.random()-.5).forEach(p=>{ if(ordem.length<RODADAS && p !== ordem[ordem.length-1]) ordem.push(p); });
   }
   estado = { ordem, i:-1, pontos:0, acertos:0, ult:performance.now() };
   ['espera','pronto','fim'].forEach(i=>$(i).style.display='none');
   $('top').style.display='flex'; $('card').style.display='block'; $('tempoBox').style.display='block';
-  $('pontos').textContent='⭐ 0';
+  $('pontos').textContent='⭐ 0 · '+cfg.nome;
   jogando = true; msg('Vamos lá! 🎶',1200); tocar('inicio'); musica(true); falar('Vamos dançar! Fique de pé, bem na frente da câmera, e imite a pose!'); proxima(); if(estado) estado.iniRodada = performance.now()+3500;
   enviar({t:'estado', s:'jogando'});
 }
@@ -201,7 +246,7 @@ function terminar(){
   const pct = s.acertos/RODADAS, n = pct>=.8?3: pct>=.5?2: pct>0?1:0;
   $('estrelas').textContent = '⭐'.repeat(n)+'☆'.repeat(3-n);
   $('fimTitulo').textContent = n===3?'Incrível! 🎉': n===2?'Muito bem! 👏':'Boa tentativa! 💪';
-  $('fimTexto').textContent = `Acertou ${s.acertos} de ${RODADAS} poses · ${s.pontos} pontos`;
+  $('fimTexto').textContent = `Nível ${NIVEIS[NIVEL].nome} · acertou ${s.acertos} de ${RODADAS} poses · ${s.pontos} pontos`;
   $('fim').style.display='flex';
   musica(false); tocar('fim'); falar(n===3?'Incrível! Você é uma estrela!':n===2?'Muito bem! Você dançou demais!':'Boa tentativa! Vamos de novo?'); enviar({t:'estado',s:'fim'});
 }
@@ -234,7 +279,7 @@ function atualiza(p){
   if(!s.metade && restante < .45 && !s.fimRodadaAte){ s.metade = true; falar(FALA[s.pose.id]); }
   if(s.hold >= (instant ? 1 : HOLD)){
     s.pontos += 100 + Math.round(50*restante); s.acertos++;
-    $('pontos').textContent = '⭐ '+s.pontos;
+    $('pontos').textContent = '⭐ '+s.pontos+' · '+NIVEIS[NIVEL].nome;
     msg(['Muito bem! 🎉','Isso! 👏','Show! 🌟','Perfeito! 💃'][Math.floor(Math.random()*4)]);
     tocar('acerto'); falar(ELOGIOS[Math.floor(Math.random()*ELOGIOS.length)]); s.fimRodadaAte = agora+1100;
   } else if(restante <= 0){ msg('Quase! 😊'); tocar('erro'); s.fimRodadaAte = agora+900; }
@@ -272,7 +317,7 @@ function criaPeer(){
     c.on('open', () => { Som.pronto(); enviar({t:'cap', som:Som.soando(), voz:Som.vozOk()}); if(!jogando){ ['espera','fim'].forEach(i=>$(i).style.display='none'); $('pronto').style.display='flex'; } enviar({t:'estado', s: jogando?'jogando':'pronto'}); if(!jogando) setTimeout(()=>falar('Celular conectado! Aperte jogar no celular.'),400); });
     c.on('data', d => {
       if(d.t === 'q'){ ultimo = { w:d.w, h:d.h, p:d.p.map(a=>({x:a[0],y:a[1],visibility:a[2]})) }; ultimoT = performance.now(); }
-      else if(d.t === 'iniciar'){ novoJogo(); }
+      else if(d.t === 'iniciar'){ novoJogo(d.nivel); }
     });
     c.on('close', () => { if(!jogando){ $('pronto').style.display='none'; $('fim').style.display='none'; $('espera').style.display='flex'; } });
   });
