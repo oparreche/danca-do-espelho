@@ -32,6 +32,8 @@ html,body{margin:0;height:100%;overflow:hidden;background:#1b1464;color:#fff;fon
 body.dois .qrbox img{height:34vh;width:34vh}
 .estrelas{font-size:14vh;letter-spacing:1vh}
 #fim{display:none}
+.bSolo{font:inherit;font-weight:900;font-size:4.5vh;border:0;border-radius:6vh;padding:2vh 4vw;background:#ffd93d;color:#1b1464;cursor:pointer}
+.bSolo.sec{background:#ffffff33;color:#fff}
 </style>
 </head>
 <body>
@@ -80,8 +82,13 @@ body.dois .qrbox img{height:34vh;width:34vh}
   <div class="estrelas" id="estrelas"></div>
   <h1 id="fimTitulo"></h1>
   <p id="fimTexto"></p>
-  <p>Aperte <b>Jogar</b> no celular para jogar de novo</p>
+  <p id="fimTv">Aperte <b>Jogar</b> no celular para jogar de novo</p>
+  <div id="fimSolo" style="display:none;gap:3vw;flex-direction:row">
+    <button class="bSolo" id="bDeNovo">↻ Jogar de novo</button>
+    <button class="bSolo sec" id="bMenu">⌂ Menu</button>
+  </div>
 </div>
+<button class="bSolo sec" id="bSair" style="display:none;position:fixed;top:1.2vh;right:1.5vw;z-index:5;font-size:3vh;padding:.8vh 2vw">✕</button>
 
 <script>
 const $ = id => document.getElementById(id);
@@ -462,6 +469,7 @@ function quadro(){
 quadro();
 
 /* ---------- Rede: rede local (app Android) + PeerJS (iPhone / navegador) ---------- */
+const SOLO = new URLSearchParams(location.search).get('solo') === '1';
 const APP = !!window.AndroidTV;
 const SITE = 'https://oparreche.github.io/danca-do-espelho/';
 let conn = null;
@@ -535,7 +543,17 @@ if(APP){
   } else { $('boxApp').style.display = 'none'; }
 }
 $('urlCel').textContent = (APP ? SITE : location.origin + location.pathname.replace(/tv\.html$/,'')) + 'celular.html';
-criaPeer();
+if(SOLO){
+  /* modo solo: o celular roda detecção + jogo na mesma tela; fala com a página-mãe por postMessage */
+  conn = { open:true, send:o => { try{ parent.postMessage({ danca:o }, '*'); }catch(e){} } };
+  ['espera','fim','pronto'].forEach(i => $(i).style.display='none');
+  $('fimTv').style.display='none'; $('fimSolo').style.display='flex'; $('bSair').style.display='block';
+  fase = 'pronto';
+  addEventListener('message', e => { const d = e.data && e.data.danca; if(d) aoDados(d); });
+  $('bDeNovo').onclick = () => { $('fim').style.display='none'; comecar(NIVEL, NJ, MODO); };
+  $('bMenu').onclick = $('bSair').onclick = () => conn.send({ t:'sair' });
+  Som.pronto();
+} else criaPeer();
 addEventListener('click', ()=>Som.pronto());
 addEventListener('keydown', e => { Som.pronto(); if(e.key==='Enter' && conn && conn.open){ if(fase==='ajuste') concluirAjuste(true); else if(!emJogo()) comecar(NIVEL, NJ, MODO); } });
 </script>

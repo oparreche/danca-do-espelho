@@ -43,7 +43,21 @@ button:disabled{opacity:.5}
     </details>
   </div>
   <div id="status"></div>
+  <button id="btnSolo" style="font-size:22px;padding:14px 30px;background:#4cd964;box-shadow:0 6px 0 #2f9d44;color:#0b3d1a">🎮 Jogar só no celular</button>
+  <div style="font-size:13px;opacity:.8">Grátis · apoie o celular em pé e jogue na própria tela</div>
 </div>
+
+<div class="tela" id="tCompra" style="display:none">
+  <div style="font-size:60px">📺</div>
+  <h1>Jogar na TV</h1>
+  <p>Mostre o jogo na TV da sala, com a câmera do celular. Um pagamento único, sem anúncios e sem assinatura.</p>
+  <button id="btnComprar">Liberar a TV</button>
+  <button id="btnRestaurar" style="font-size:16px;padding:8px 18px;background:#ffffff22;color:#fff;box-shadow:none">Já comprei · restaurar</button>
+  <button id="btnVoltaCompra" style="font-size:16px;padding:8px 18px;background:#ffffff22;color:#fff;box-shadow:none">← Voltar</button>
+  <div id="msgCompra" style="font-size:15px;min-height:1.3em"></div>
+</div>
+
+<iframe id="fr" allow="autoplay; camera" style="display:none;position:fixed;inset:0;width:100%;height:100%;border:0;z-index:50;background:#1b1464"></iframe>
 
 <div class="tela" id="tJogo" style="display:none">
   <div style="font-size:60px">✅</div>
@@ -70,7 +84,26 @@ let suave = null;
 const LIG = [[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],[23,25],[25,27],[24,26],[26,28]];
 let conn, peer, landmarker, rodando = false, ultT = -1;
 
-let temSomTV = false;
+let temSomTV = false, solo = false;
+const fr = $('fr');
+const orient = b => { try{ if(APP) window.AndroidApp.paisagem(!!b); }catch(e){} };
+
+/* ---- Compra (só no app Android): libera o jogo na TV ---- */
+let liberado = false;
+const compraAtual = () => { try{ return APP && window.AndroidApp.liberado(); }catch(e){ return false; } };
+liberado = compraAtual();
+window.onCompra = (estado, msg, preco) => {
+  if(preco) $('btnComprar').textContent = '🔓 Liberar a TV · ' + preco;
+  $('msgCompra').textContent = msg || '';
+  if(estado === 'ok'){ liberado = true; if($('tCompra').style.display !== 'none'){ $('tCompra').style.display='none'; $('tConectar').style.display='flex'; $('status').textContent='✅ TV liberada! Escaneie o QR da TV.'; } }
+  $('btnComprar').disabled = false;
+};
+function exigeCompra(fn){
+  if(!APP || liberado || compraAtual()){ liberado = true; fn(); return; }
+  $('tConectar').style.display='none'; $('tCompra').style.display='flex'; $('msgCompra').textContent='';
+  try{ window.AndroidApp.precoCompra(); }catch(e){}
+}
+
 
 const qs = new URLSearchParams(location.search);
 if(qs.get('c')){ $('cod').value = qs.get('c').toUpperCase(); $('cod').style.display='none'; document.querySelector('#tConectar p').textContent='Toque em Conectar e permita a câmera'; $('btnCon').textContent='📷 Conectar à TV'; }
@@ -82,10 +115,11 @@ async function preparaModelo(){
   catch(e){ landmarker = await PoseLandmarker.createFromOptions(fileset, op("CPU")); }
 }
 
-async function conectar(alvo){
+async function conectar(alvo, ehSolo){
+  solo = !!ehSolo;
   const cod = $('cod').value.trim().toUpperCase();
-  if(!APP && cod.length !== 4){ $('status').textContent = 'O código tem 4 letras.'; return; }
-  $('btnCon').disabled = true; $('btnScan').disabled = true;
+  if(!ehSolo && !APP && cod.length !== 4){ $('status').textContent = 'O código tem 4 letras.'; return; }
+  $('btnCon').disabled = true; $('btnScan').disabled = true; $('btnSolo').disabled = true;
   try{
     Som.pronto(); try{ speechSynthesis.cancel(); }catch(e){}
     $('status').textContent = 'Abrindo a câmera…';
@@ -94,16 +128,24 @@ async function conectar(alvo){
     try{ const tr = stream.getVideoTracks()[0], cap = tr.getCapabilities ? tr.getCapabilities() : null; if(cap && cap.zoom) await tr.applyConstraints({ advanced:[{ zoom: cap.zoom.min }] }); }catch(e){}
     $('status').textContent = 'Carregando reconhecimento de movimentos…';
     if(!landmarker) await preparaModelo();
-    $('status').textContent = 'Conectando à TV…';
-    await (APP ? abrirConexaoWS(alvo) : abrirConexao(cod));
-    if(APP) try{ localStorage.setItem('ultimaTV', alvo); }catch(e){}
+    if(ehSolo){
+      $('status').textContent = 'Preparando o jogo…';
+      await new Promise(ok => { fr.onload = ok; fr.src = 'tv.html?solo=1'; });
+      conn = { open:true, send:o => { try{ fr.contentWindow.postMessage({ danca:o }, '*'); }catch(e){} } };
+      $('tit').textContent = 'Jogo no celular';
+      $('dica').textContent = 'Apoie o celular deitado (horizontal) em um lugar firme, de frente para onde vai dançar, e afaste-se uns 2 metros. A câmera precisa ver o corpo inteiro.';
+    } else {
+      $('status').textContent = 'Conectando à TV…';
+      await (APP ? abrirConexaoWS(alvo) : abrirConexao(cod));
+      if(APP) try{ localStorage.setItem('ultimaTV', alvo); }catch(e){}
+    }
     $('tConectar').style.display='none'; $('tJogo').style.display='flex';
     try{ if(navigator.wakeLock) await navigator.wakeLock.request('screen'); }catch(e){}
     rodando = true; loop();
   }catch(e){
     console.error(e);
     $('status').textContent = '⚠ ' + (e.message || e.type || e);
-    $('btnCon').disabled = false; $('btnScan').disabled = false;
+    $('btnCon').disabled = false; $('btnScan').disabled = false; $('btnSolo').disabled = false;
   }
 }
 
@@ -169,18 +211,27 @@ document.querySelectorAll('#jogs button').forEach(b => b.onclick = () => {
 });
 $('btnPular').onclick = () => { if(conn && conn.open) conn.send({t:'pular'}); };
 $('btnCon').onclick = () => conectar();
+$('btnSolo').onclick = () => conectar(null, true);
+addEventListener('message', e => { const d = e.data && e.data.danca; if(d && d.t === 'sair'){ fr.style.display='none'; orient(false); fr.src = 'tv.html?solo=1'; $('btnJogar').textContent='▶ Jogar'; } });
+$('btnComprar').onclick = () => { $('btnComprar').disabled = true; $('msgCompra').textContent='Abrindo a Google Play…'; try{ window.AndroidApp.comprar(); }catch(e){ $('btnComprar').disabled=false; } };
+$('btnRestaurar').onclick = () => { $('msgCompra').textContent='Verificando…'; try{ window.AndroidApp.restaurar(); }catch(e){} };
+$('btnVoltaCompra').onclick = () => { $('tCompra').style.display='none'; $('tConectar').style.display='flex'; };
 if(APP){
   $('webCon').style.display='none'; $('appCon').style.display='flex';
-  $('btnScan').onclick = () => { $('status').textContent=''; window.AndroidApp.escanear(); };
+  $('btnScan').onclick = () => exigeCompra(() => { $('status').textContent=''; window.AndroidApp.escanear(); });
   const ult = localStorage.getItem('ultimaTV');
-  if(ult){ $('btnUltima').style.display='block'; $('btnUltima').onclick = () => conectar(ult); }
+  if(ult){ $('btnUltima').style.display='block'; $('btnUltima').onclick = () => exigeCompra(() => conectar(ult)); }
   $('btnMan').onclick = () => {
     const ip = $('ipMan').value.trim(), cd = $('codMan').value.trim().toUpperCase();
     if(!ip || cd.length!==4){ $('status').textContent='Digite o IP da TV e o código de 4 letras.'; return; }
-    conectar('danca://' + (ip.includes(':') ? ip : ip+':8787') + '/' + cd);
+    exigeCompra(() => conectar('danca://' + (ip.includes(':') ? ip : ip+':8787') + '/' + cd));
   };
 }
-$('btnJogar').onclick = () => { Som.pronto(); if(conn && conn.open) conn.send({t:'iniciar', nivel:nivel, jogadores:njog, modo:modo}); };
+$('btnJogar').onclick = () => {
+  Som.pronto();
+  if(solo){ fr.style.display='block'; orient(true); setTimeout(() => { if(conn && conn.open) conn.send({t:'iniciar', nivel:nivel, jogadores:njog, modo:modo}); }, 350); return; }
+  if(conn && conn.open) conn.send({t:'iniciar', nivel:nivel, jogadores:njog, modo:modo});
+};
 
 function loop(){
   if(!rodando) return;
