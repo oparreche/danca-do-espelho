@@ -6,6 +6,7 @@
 <meta name="theme-color" content="#1b1464">
 <title>Dança do Espelho - Celular</title>
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="audio.js"></script>
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;background:#1b1464;color:#fff;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden}
@@ -44,18 +45,12 @@ video{position:fixed;right:10px;bottom:10px;width:28vw;max-width:150px;border-ra
 import { PoseLandmarker, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
 const $ = id => document.getElementById(id);
 const video = $('v');
-let conn, peer, landmarker, rodando = false, ultT = -1, actx;
+let conn, peer, landmarker, rodando = false, ultT = -1;
 
-function beep(freqs, dur=.12, tipo='triangle', vol=.3){
-  try{ actx = actx || new (window.AudioContext||window.webkitAudioContext)(); const t = actx.currentTime;
-    freqs.forEach((f,i)=>{ const o=actx.createOscillator(), g=actx.createGain(); o.type=tipo; o.frequency.value=f;
-      g.gain.setValueAtTime(vol,t+i*dur); g.gain.exponentialRampToValueAtTime(.001,t+i*dur+dur);
-      o.connect(g).connect(actx.destination); o.start(t+i*dur); o.stop(t+i*dur+dur); }); }catch(e){}
-}
-const SONS = { acerto:()=>beep([523,659,784,1047]), erro:()=>beep([300,220],.18,'sawtooth',.15), fim:()=>beep([523,659,784,659,784,1047],.13) };
+let temSomTV = false;
 
 const qs = new URLSearchParams(location.search);
-if(qs.get('c')) $('cod').value = qs.get('c');
+if(qs.get('c')){ $('cod').value = qs.get('c').toUpperCase(); $('cod').style.display='none'; document.querySelector('#tConectar p').textContent='Toque em Conectar e permita a câmera'; $('btnCon').textContent='📷 Conectar à TV'; }
 
 async function preparaModelo(){
   const fileset = await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm");
@@ -69,7 +64,7 @@ async function conectar(){
   if(cod.length !== 4){ $('status').textContent = 'O código tem 4 letras.'; return; }
   $('btnCon').disabled = true;
   try{
-    actx = actx || new (window.AudioContext||window.webkitAudioContext)();
+    Som.pronto(); try{ speechSynthesis.cancel(); }catch(e){}
     $('status').textContent = 'Abrindo a câmera…';
     const stream = await navigator.mediaDevices.getUserMedia({ video:{ facingMode:'user', width:{ideal:640}, height:{ideal:480} }, audio:false });
     video.srcObject = stream; await video.play();
@@ -96,7 +91,9 @@ function abrirConexao(cod){
       conn = peer.connect('danca-'+cod, { reliable:true });
       conn.on('open', () => { clearTimeout(lim); ok(); });
       conn.on('data', d => {
-        if(d.t==='som' && SONS[d.k]) SONS[d.k]();
+        if(d.t==='som') Som.tocar(d.k);
+        if(d.t==='falar') Som.falar(d.txt);
+        if(d.t==='musica') Som.musica(d.on);
         if(d.t==='estado'){
           const jog = d.s==='jogando';
           $('btnJogar').textContent = jog ? '↻ Recomeçar' : (d.s==='fim' ? '↻ Jogar de novo' : '▶ Jogar');
@@ -110,7 +107,7 @@ function abrirConexao(cod){
 }
 
 $('btnCon').onclick = conectar;
-$('btnJogar').onclick = () => { try{ actx && actx.resume(); }catch(e){} if(conn && conn.open) conn.send({t:'iniciar'}); };
+$('btnJogar').onclick = () => { Som.pronto(); if(conn && conn.open) conn.send({t:'iniciar'}); };
 
 function loop(){
   if(!rodando) return;

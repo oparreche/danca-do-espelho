@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Dança do Espelho - TV</title>
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
+<script src="audio.js"></script>
 <style>
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;overflow:hidden;background:#1b1464;color:#fff;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;cursor:none}
@@ -24,6 +26,9 @@ html,body{margin:0;height:100%;overflow:hidden;background:#1b1464;color:#fff;fon
 .tela h1{font-size:9vh;margin:0}
 .tela p{margin:0;font-size:3.4vh;max-width:70vw;opacity:.95}
 .codigo{font-size:16vh;font-weight:900;letter-spacing:2vh;color:#ffd93d;background:#0003;border-radius:3vh;padding:1vh 4vh}
+.qrbox{display:flex;align-items:center;gap:6vw;justify-content:center}
+.qrbox img{height:44vh;width:44vh;image-rendering:pixelated;background:#fff;padding:2vh;border-radius:3vh}
+.qrbox .dir{text-align:left}
 .estrelas{font-size:14vh;letter-spacing:1vh}
 #fim{display:none}
 </style>
@@ -43,8 +48,14 @@ html,body{margin:0;height:100%;overflow:hidden;background:#1b1464;color:#fff;fon
 <div class="tela" id="espera">
   <div style="font-size:12vh">💃🕺</div>
   <h1>Dança do Espelho</h1>
-  <div class="codigo" id="codigo">····</div>
-  <p id="instr">Abra no celular:<br><b id="urlCel"></b><br>e digite o código acima</p>
+  <div class="qrbox">
+    <img id="qr" alt="QR code">
+    <div class="dir">
+      <p style="font-size:4.4vh;font-weight:800">📱 Aponte a câmera do celular para o QR code</p>
+      <p id="instr" style="margin-top:2vh;font-size:3vh">Ou abra <b id="urlCel"></b><br>e digite o código:</p>
+      <div class="codigo" id="codigo" style="margin-top:1.5vh;font-size:10vh">····</div>
+    </div>
+  </div>
 </div>
 
 <div class="tela" id="pronto" style="display:none">
@@ -104,6 +115,13 @@ const POSES = [
     teste:(p,sw,ctx)=> ctx.pulou },
 ];
 
+const FALA = {cima:'Levante os dois braços para cima!',T:'Abra os braços, como um avião!',direita:'Levante só a mão direita!',esquerda:'Levante só a mão esquerda!',cabeca:'Coloque as duas mãos na cabeça!',cintura:'Coloque as mãos na cintura!',palmas:'Bata palmas!',agachar:'Agache, dobrando os joelhos!',pular:'Pule bem alto!'};
+const ELOGIOS = ['Muito bem!','Isso aí!','Show!','Perfeito!','Arrasou!'];
+let ultFala = 0;
+function temSom(){ return Som.pronto(); }
+function tocar(k){ if(temSom()) Som.tocar(k); else enviar({t:'som',k}); }
+function falar(txt){ ultFala = performance.now(); if(Som.vozOk() && temSom()) Som.falar(txt); else enviar({t:'falar',txt}); }
+function musica(on){ if(temSom()) Som.musica(on); else enviar({t:'musica',on}); }
 function desenhaBoneco(pose){
   const c = fctx, W = fig.width, H = fig.height;
   c.clearRect(0,0,W,H);
@@ -162,7 +180,7 @@ function novoJogo(){
   ['espera','pronto','fim'].forEach(i=>$(i).style.display='none');
   $('top').style.display='flex'; $('card').style.display='block'; $('tempoBox').style.display='block';
   $('pontos').textContent='⭐ 0';
-  jogando = true; msg('Vamos lá! 🎶',1200); proxima();
+  jogando = true; msg('Vamos lá! 🎶',1200); tocar('inicio'); musica(true); falar('Vamos dançar! Fique de pé, bem na frente da câmera, e imite a pose!'); proxima(); if(estado) estado.iniRodada = performance.now()+3500;
   enviar({t:'estado', s:'jogando'});
 }
 function proxima(){
@@ -173,6 +191,8 @@ function proxima(){
   filaHist.length = 0;
   $('nome').textContent = pose.nome; $('rodada').textContent = (s.i+1)+'/'+RODADAS; $('hold').style.width='0';
   desenhaBoneco(pose);
+  setTimeout(()=>{ if(jogando && estado===s && s.pose===pose && !s.fimRodadaAte) falar(FALA[pose.id]); }, s.i===0 ? 3500 : 700);
+  s.metade = false;
 }
 function msg(t, ms=900){ const m=$('msg'); m.textContent=t; m.classList.add('on'); clearTimeout(msg.t); msg.t=setTimeout(()=>m.classList.remove('on'),ms); }
 function terminar(){
@@ -183,7 +203,7 @@ function terminar(){
   $('fimTitulo').textContent = n===3?'Incrível! 🎉': n===2?'Muito bem! 👏':'Boa tentativa! 💪';
   $('fimTexto').textContent = `Acertou ${s.acertos} de ${RODADAS} poses · ${s.pontos} pontos`;
   $('fim').style.display='flex';
-  enviar({t:'som',k:'fim'}); enviar({t:'estado',s:'fim'});
+  musica(false); tocar('fim'); falar(n===3?'Incrível! Você é uma estrela!':n===2?'Muito bem! Você dançou demais!':'Boa tentativa! Vamos de novo?'); enviar({t:'estado',s:'fim'});
 }
 
 function atualiza(p){
@@ -191,9 +211,10 @@ function atualiza(p){
   if(!s.pose) return false;
   if(s.fimRodadaAte){ if(agora >= s.fimRodadaAte) proxima(); return false; }
   const sw = Math.max(.05, dist(p[11],p[12]));
-  if(!vis(p,11,12)){ $('aviso').textContent='📷 Mostre o corpo para a câmera'; return false; }
+  if(!vis(p,11,12)){ $('aviso').textContent='📷 Mostre o corpo para a câmera'; if(performance.now()-ultFala > 6000) falar('Fique na frente da câmera!'); return false; }
   const corpoOk = vis(p,23,24,25,26,27,28);
   $('aviso').textContent = (s.pose.corpo && !corpoOk) ? '↔ Afaste-se para a câmera ver as pernas' : '';
+  if(s.pose.corpo && !corpoOk && performance.now()-ultFala > 6000) falar('Dê um passo para trás, para a câmera ver seus pés.');
   if(s.pose.pulo && vis(p,23,24)){
     const y = (p[23].y+p[24].y)/2;
     filaHist.push([agora,y]); while(filaHist.length && agora-filaHist[0][0] > 1200) filaHist.shift();
@@ -208,14 +229,15 @@ function atualiza(p){
   const instant = s.pose.pulo || s.pose.palmas;
   if(ok) s.hold += dt; else s.hold = Math.max(0, s.hold - dt*1.5);
   $('hold').style.width = ((instant ? (ok?1:0) : Math.min(1, s.hold/HOLD))*100)+'%';
-  const restante = Math.max(0, 1 - (agora - s.iniRodada)/TEMPO_RODADA);
+  const restante = Math.min(1, Math.max(0, 1 - (agora - s.iniRodada)/TEMPO_RODADA));
   $('tempo').style.width = (restante*100)+'%';
+  if(!s.metade && restante < .45 && !s.fimRodadaAte){ s.metade = true; falar(FALA[s.pose.id]); }
   if(s.hold >= (instant ? 1 : HOLD)){
     s.pontos += 100 + Math.round(50*restante); s.acertos++;
     $('pontos').textContent = '⭐ '+s.pontos;
     msg(['Muito bem! 🎉','Isso! 👏','Show! 🌟','Perfeito! 💃'][Math.floor(Math.random()*4)]);
-    enviar({t:'som',k:'acerto'}); s.fimRodadaAte = agora+1100;
-  } else if(restante <= 0){ msg('Quase! 😊'); enviar({t:'som',k:'erro'}); s.fimRodadaAte = agora+900; }
+    tocar('acerto'); falar(ELOGIOS[Math.floor(Math.random()*ELOGIOS.length)]); s.fimRodadaAte = agora+1100;
+  } else if(restante <= 0){ msg('Quase! 😊'); tocar('erro'); s.fimRodadaAte = agora+900; }
   return ok;
 }
 
@@ -233,14 +255,21 @@ quadro();
 let conn = null;
 function enviar(o){ try{ if(conn && conn.open) conn.send(o); }catch(e){} }
 const LETRAS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+function faQR(cod){
+  try{
+    const base = location.origin + location.pathname.replace(/tv\.html$/,'');
+    const qr = qrcode(0,'M'); qr.addData(base + 'celular.html?c=' + cod); qr.make();
+    $('qr').src = qr.createDataURL(10, 0);
+  }catch(e){ $('qr').style.display='none'; }
+}
 function criaPeer(){
   const cod = Array.from({length:4},()=>LETRAS[Math.floor(Math.random()*LETRAS.length)]).join('');
   const peer = new Peer('danca-'+cod);
-  peer.on('open', () => { $('codigo').textContent = cod; });
+  peer.on('open', () => { $('codigo').textContent = cod; faQR(cod); });
   peer.on('error', e => { if(e.type==='unavailable-id'){ peer.destroy(); criaPeer(); } else { $('instr').textContent='Erro de rede: '+e.type; } });
   peer.on('connection', c => {
     conn = c;
-    c.on('open', () => { if(!jogando){ ['espera','fim'].forEach(i=>$(i).style.display='none'); $('pronto').style.display='flex'; } enviar({t:'estado', s: jogando?'jogando':'pronto'}); });
+    c.on('open', () => { Som.pronto(); enviar({t:'cap', som:Som.soando(), voz:Som.vozOk()}); if(!jogando){ ['espera','fim'].forEach(i=>$(i).style.display='none'); $('pronto').style.display='flex'; } enviar({t:'estado', s: jogando?'jogando':'pronto'}); if(!jogando) setTimeout(()=>falar('Celular conectado! Aperte jogar no celular.'),400); });
     c.on('data', d => {
       if(d.t === 'q'){ ultimo = { w:d.w, h:d.h, p:d.p.map(a=>({x:a[0],y:a[1],visibility:a[2]})) }; ultimoT = performance.now(); }
       else if(d.t === 'iniciar'){ novoJogo(); }
@@ -251,7 +280,8 @@ function criaPeer(){
 }
 $('urlCel').textContent = location.origin + location.pathname.replace(/tv\.html$/,'') + 'celular.html';
 criaPeer();
-addEventListener('keydown', e => { if(e.key==='Enter' && !jogando && conn && conn.open) novoJogo(); });
+addEventListener('click', ()=>Som.pronto());
+addEventListener('keydown', e => { Som.pronto(); if(e.key==='Enter' && !jogando && conn && conn.open) novoJogo(); });
 </script>
 </body>
 </html>
