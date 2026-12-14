@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#1b1464">
 <title>Dança do Espelho - Celular</title>
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-<script src="audio.js?v=1797263798"></script>
+<script src="audio.js?v=1797264637"></script>
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;background:#1b1464;color:#fff;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden}
@@ -28,9 +28,20 @@ button:disabled{opacity:.5}
 <div class="tela" id="tConectar">
   <div style="font-size:60px">📱</div>
   <h1>Celular da Dança</h1>
-  <p>Digite o código que aparece na TV</p>
-  <input id="cod" maxlength="4" autocomplete="off" autocapitalize="characters" placeholder="ABCD">
-  <button id="btnCon">Conectar</button>
+  <div id="webCon">
+    <p>Digite o código que aparece na TV</p>
+    <input id="cod" maxlength="4" autocomplete="off" autocapitalize="characters" placeholder="ABCD">
+    <br><br><button id="btnCon">Conectar</button>
+  </div>
+  <div id="appCon" style="display:none;flex-direction:column;align-items:center;gap:14px">
+    <p>Abra o app <b>Dança do Espelho</b> na TV e escaneie o QR code que aparece nela</p>
+    <button id="btnScan">📷 Escanear QR da TV</button>
+    <button id="btnUltima" style="display:none;font-size:18px;padding:10px 22px;background:#ffffff22;color:#fff;box-shadow:none">↻ Reconectar na última TV</button>
+    <details style="font-size:14px;opacity:.9"><summary>Não consegue escanear? Digite</summary>
+      <div style="display:flex;gap:8px;margin-top:8px;justify-content:center"><input id="ipMan" placeholder="IP da TV" style="font-size:18px;width:9em;letter-spacing:0;text-transform:none"><input id="codMan" maxlength="4" placeholder="ABCD" style="font-size:18px;width:4em;letter-spacing:2px"></div>
+      <button id="btnMan" style="font-size:16px;padding:8px 18px;margin-top:8px">Conectar</button>
+    </details>
+  </div>
   <div id="status"></div>
 </div>
 
@@ -50,7 +61,9 @@ button:disabled{opacity:.5}
 </div>
 
 <script type="module">
-import { PoseLandmarker, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
+const APP = !!window.AndroidApp;
+const MP = APP ? await import('./mp/vision_bundle.js') : await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs');
+const { PoseLandmarker, FilesetResolver } = MP;
 const $ = id => document.getElementById(id);
 const video = $('v'), ov = $('ov'), octx = ov.getContext('2d');
 let suave = null;
@@ -63,16 +76,16 @@ const qs = new URLSearchParams(location.search);
 if(qs.get('c')){ $('cod').value = qs.get('c').toUpperCase(); $('cod').style.display='none'; document.querySelector('#tConectar p').textContent='Toque em Conectar e permita a câmera'; $('btnCon').textContent='📷 Conectar à TV'; }
 
 async function preparaModelo(){
-  const fileset = await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm");
-  const op = d => ({ baseOptions:{ modelAssetPath:"https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task", delegate:d }, runningMode:"VIDEO", numPoses:1, minPoseDetectionConfidence:.4, minPosePresenceConfidence:.4, minTrackingConfidence:.4 });
+  const fileset = await FilesetResolver.forVisionTasks(APP ? new URL("mp/wasm", document.baseURI).href : "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm");
+  const op = d => ({ baseOptions:{ modelAssetPath: APP ? new URL("mp/pose_landmarker_full.task", document.baseURI).href : "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task", delegate:d }, runningMode:"VIDEO", numPoses:1, minPoseDetectionConfidence:.4, minPosePresenceConfidence:.4, minTrackingConfidence:.4 });
   try{ landmarker = await PoseLandmarker.createFromOptions(fileset, op("GPU")); }
   catch(e){ landmarker = await PoseLandmarker.createFromOptions(fileset, op("CPU")); }
 }
 
-async function conectar(){
+async function conectar(alvo){
   const cod = $('cod').value.trim().toUpperCase();
-  if(cod.length !== 4){ $('status').textContent = 'O código tem 4 letras.'; return; }
-  $('btnCon').disabled = true;
+  if(!APP && cod.length !== 4){ $('status').textContent = 'O código tem 4 letras.'; return; }
+  $('btnCon').disabled = true; $('btnScan').disabled = true;
   try{
     Som.pronto(); try{ speechSynthesis.cancel(); }catch(e){}
     $('status').textContent = 'Abrindo a câmera…';
@@ -82,16 +95,55 @@ async function conectar(){
     $('status').textContent = 'Carregando reconhecimento de movimentos…';
     if(!landmarker) await preparaModelo();
     $('status').textContent = 'Conectando à TV…';
-    await abrirConexao(cod);
+    await (APP ? abrirConexaoWS(alvo) : abrirConexao(cod));
+    if(APP) try{ localStorage.setItem('ultimaTV', alvo); }catch(e){}
     $('tConectar').style.display='none'; $('tJogo').style.display='flex';
     try{ if(navigator.wakeLock) await navigator.wakeLock.request('screen'); }catch(e){}
     rodando = true; loop();
   }catch(e){
     console.error(e);
     $('status').textContent = '⚠ ' + (e.message || e.type || e);
-    $('btnCon').disabled = false;
+    $('btnCon').disabled = false; $('btnScan').disabled = false;
   }
 }
+
+function tratar(d){
+  if(d.t==='som') Som.tocar(d.k);
+  if(d.t==='falar') Som.falar(d.txt);
+  if(d.t==='musica') Som.musica(d.on);
+  if(d.t==='estado'){
+    const jog = d.s==='jogando';
+    $('btnPular').style.display = d.s==='ajustando' ? 'block' : 'none';
+    $('btnJogar').textContent = jog ? '↻ Recomeçar' : (d.s==='fim' ? '↻ Jogar de novo' : '▶ Jogar');
+    $('dica').style.display = jog ? 'none' : 'block';
+    $('tit').textContent = jog ? 'Jogando…' : (d.s==='fim' ? 'Fim de jogo!' : 'Conectado à TV');
+  }
+}
+
+/* ---- Conexão pela rede local (app Android) ---- */
+function abrirConexaoWS(alvo){
+  const m = /^danca:\/\/([^:\/]+):(\d+)\/(\w+)/.exec(alvo || '');
+  if(!m) return Promise.reject(new Error('QR code inválido. Escaneie o QR da TV.'));
+  return new Promise((ok, falha) => {
+    let aberto = false, ws;
+    const lim = setTimeout(() => { try{ ws.close(); }catch(e){} falha(new Error('Não achei a TV. Os dois estão no mesmo Wi‑Fi?')); }, 10000);
+    const abre = () => {
+      ws = new WebSocket(`ws://${m[1]}:${m[2]}/?role=cel&t=${m[3]}`);
+      conn = { open:false, send:o => { try{ ws.send(JSON.stringify(o)); }catch(e){} }, get dataChannel(){ return { bufferedAmount: ws.bufferedAmount }; } };
+      ws.onmessage = ev => {
+        const d = JSON.parse(ev.data);
+        if(d.t === '_ok'){ conn.open = true; if(!aberto){ aberto = true; clearTimeout(lim); ok(); } else { $('tit').textContent = 'Conectado à TV'; $('status2').textContent=''; } }
+        else if(d.t === '_erro'){ clearTimeout(lim); aberto = true; try{ ws.close(); }catch(e){} falha(new Error('Código da TV inválido. Escaneie o QR de novo.')); }
+        else tratar(d);
+      };
+      ws.onclose = () => { conn.open = false; if(aberto && rodando){ $('tit').textContent = 'Reconectando à TV…'; setTimeout(abre, 2000); } };
+      ws.onerror = () => {};
+    };
+    abre();
+  });
+}
+window.onQRResult = txt => { if(txt) conectar(txt); else { $('status').textContent = 'Leitura cancelada.'; } };
+window.onQRErro = msg => { $('status').textContent = '⚠ ' + msg; };
 
 function abrirConexao(cod){
   return new Promise((ok, falha) => {
@@ -101,18 +153,7 @@ function abrirConexao(cod){
     peer.on('open', () => {
       conn = peer.connect('danca-'+cod, { reliable:true });
       conn.on('open', () => { clearTimeout(lim); ok(); });
-      conn.on('data', d => {
-        if(d.t==='som') Som.tocar(d.k);
-        if(d.t==='falar') Som.falar(d.txt);
-        if(d.t==='musica') Som.musica(d.on);
-        if(d.t==='estado'){
-          const jog = d.s==='jogando';
-          $('btnPular').style.display = d.s==='ajustando' ? 'block' : 'none';
-          $('btnJogar').textContent = jog ? '↻ Recomeçar' : (d.s==='fim' ? '↻ Jogar de novo' : '▶ Jogar');
-          $('dica').style.display = jog ? 'none' : 'block';
-          $('tit').textContent = jog ? 'Jogando…' : (d.s==='fim' ? 'Fim de jogo!' : 'Conectado à TV');
-        }
-      });
+      conn.on('data', tratar);
       conn.on('close', () => { $('tit').textContent='Conexão perdida'; $('status2').textContent='Recarregue a página e conecte de novo.'; rodando=false; });
     });
   });
@@ -127,7 +168,18 @@ document.querySelectorAll('#jogs button').forEach(b => b.onclick = () => {
   try{ landmarker.setOptions({ numPoses: njog }); }catch(e){}
 });
 $('btnPular').onclick = () => { if(conn && conn.open) conn.send({t:'pular'}); };
-$('btnCon').onclick = conectar;
+$('btnCon').onclick = () => conectar();
+if(APP){
+  $('webCon').style.display='none'; $('appCon').style.display='flex';
+  $('btnScan').onclick = () => { $('status').textContent=''; window.AndroidApp.escanear(); };
+  const ult = localStorage.getItem('ultimaTV');
+  if(ult){ $('btnUltima').style.display='block'; $('btnUltima').onclick = () => conectar(ult); }
+  $('btnMan').onclick = () => {
+    const ip = $('ipMan').value.trim(), cd = $('codMan').value.trim().toUpperCase();
+    if(!ip || cd.length!==4){ $('status').textContent='Digite o IP da TV e o código de 4 letras.'; return; }
+    conectar('danca://' + (ip.includes(':') ? ip : ip+':8787') + '/' + cd);
+  };
+}
 $('btnJogar').onclick = () => { Som.pronto(); if(conn && conn.open) conn.send({t:'iniciar', nivel:nivel, jogadores:njog, modo:modo}); };
 
 function loop(){

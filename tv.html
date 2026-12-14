@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Dança do Espelho - TV</title>
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
-<script src="audio.js?v=1797263798"></script>
+<script src="qrcode.min.js"></script>
+<script src="audio.js?v=1797264637"></script>
 <style>
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;overflow:hidden;background:#1b1464;color:#fff;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;cursor:none}
@@ -28,7 +28,8 @@ html,body{margin:0;height:100%;overflow:hidden;background:#1b1464;color:#fff;fon
 .codigo{font-size:16vh;font-weight:900;letter-spacing:2vh;color:#ffd93d;background:#0003;border-radius:3vh;padding:1vh 4vh}
 .qrbox{display:flex;align-items:center;gap:6vw;justify-content:center}
 .qrbox img{height:44vh;width:44vh;image-rendering:pixelated;background:#fff;padding:2vh;border-radius:3vh}
-.qrbox .dir{text-align:left}
+.qcol{display:flex;flex-direction:column;align-items:center;gap:1.5vh;max-width:44vw}
+body.dois .qrbox img{height:34vh;width:34vh}
 .estrelas{font-size:14vh;letter-spacing:1vh}
 #fim{display:none}
 </style>
@@ -55,11 +56,16 @@ html,body{margin:0;height:100%;overflow:hidden;background:#1b1464;color:#fff;fon
   <div style="font-size:12vh">💃🕺</div>
   <h1>Dança do Espelho</h1>
   <div class="qrbox">
-    <img id="qr" alt="QR code">
-    <div class="dir">
-      <p style="font-size:4.4vh;font-weight:800">📱 Aponte a câmera do celular para o QR code</p>
-      <p id="instr" style="margin-top:2vh;font-size:3vh">Ou abra <b id="urlCel"></b><br>e digite o código:</p>
-      <div class="codigo" id="codigo" style="margin-top:1.5vh;font-size:10vh">····</div>
+    <div class="qcol" id="boxApp" style="display:none">
+      <img id="qrApp" alt="QR do app">
+      <p style="font-size:3.4vh;font-weight:800">📱 <b>Android</b>: abra o app e toque em <b>Escanear</b></p>
+      <p id="infoApp" style="font-size:2.6vh"></p>
+    </div>
+    <div class="qcol" id="boxWeb">
+      <img id="qr" alt="QR code">
+      <p id="txtWeb" style="font-size:3.4vh;font-weight:800">📱 Aponte a câmera do celular para o QR code</p>
+      <p id="instr" style="font-size:2.6vh">Ou abra <b id="urlCel"></b> e digite o código:</p>
+      <div class="codigo" id="codigo" style="font-size:7vh">····</div>
     </div>
   </div>
 </div>
@@ -455,35 +461,80 @@ function quadro(){
 }
 quadro();
 
-/* ---------- Rede (PeerJS) ---------- */
+/* ---------- Rede: rede local (app Android) + PeerJS (iPhone / navegador) ---------- */
+const APP = !!window.AndroidTV;
+const SITE = 'https://oparreche.github.io/danca-do-espelho/';
 let conn = null;
 function enviar(o){ try{ if(conn && conn.open) conn.send(o); }catch(e){} }
 const LETRAS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
-function faQR(cod){
-  try{
-    const base = location.origin + location.pathname.replace(/tv\.html$/,'');
-    const qr = qrcode(0,'M'); qr.addData(base + 'celular.html?c=' + cod); qr.make();
-    $('qr').src = qr.createDataURL(10, 0);
-  }catch(e){ $('qr').style.display='none'; }
+function qrPara(img, texto){
+  try{ const qr = qrcode(0,'M'); qr.addData(texto); qr.make(); img.src = qr.createDataURL(10, 0); }catch(e){ img.style.display='none'; }
 }
+function aoAbrir(){
+  Som.pronto(); enviar({t:'cap', som:Som.soando(), voz:Som.vozOk()});
+  if(!emJogo()){ ['espera','fim'].forEach(i=>$(i).style.display='none'); $('pronto').style.display='flex'; fase='pronto'; }
+  enviar({t:'estado', s: fase==='jogo'?'jogando':fase==='ajuste'?'ajustando':'pronto'});
+  if(fase==='pronto') setTimeout(()=>falar('Celular conectado! Aperte jogar no celular.'),400);
+}
+function aoDados(d){
+  if(d.t === 'q'){ const ps = d.ps || [d.p]; ultimo = { w:d.w, h:d.h, ps:ps.map(p => p ? p.map(a=>({x:a[0],y:a[1],visibility:a[2]})) : null) }; ultimoT = performance.now(); }
+  else if(d.t === 'iniciar'){ if(!emJogo()) comecar(d.nivel, d.jogadores, d.modo); }
+  else if(d.t === 'pular'){ concluirAjuste(true); }
+}
+function aoFechar(){
+  if(!emJogo()){ fase='espera'; $('pronto').style.display='none'; $('fim').style.display='none'; $('espera').style.display='flex'; }
+}
+
 function criaPeer(){
+  if(typeof Peer === 'undefined'){ if(APP) $('boxWeb').style.display='none'; return; }
   const cod = Array.from({length:4},()=>LETRAS[Math.floor(Math.random()*LETRAS.length)]).join('');
   const peer = new Peer('danca-'+cod);
-  peer.on('open', () => { $('codigo').textContent = cod; faQR(cod); });
-  peer.on('error', e => { if(e.type==='unavailable-id'){ peer.destroy(); criaPeer(); } else { $('instr').textContent='Erro de rede: '+e.type; } });
+  peer.on('open', () => {
+    $('codigo').textContent = cod;
+    const base = APP ? SITE : location.origin + location.pathname.replace(/tv\.html$/,'');
+    qrPara($('qr'), base + 'celular.html?c=' + cod);
+    $('urlCel').textContent = base + 'celular.html';
+    if(APP){ $('txtWeb').innerHTML = '🍎 <b>iPhone</b> (ou outro): aponte a câmera para este QR'; document.body.classList.add('dois'); $('boxWeb').style.display='flex'; }
+  });
+  peer.on('error', e => {
+    if(e.type==='unavailable-id'){ peer.destroy(); criaPeer(); }
+    else if(APP){ $('boxWeb').style.display='none'; document.body.classList.remove('dois'); }
+    else $('instr').textContent='Erro de rede: '+e.type;
+  });
   peer.on('connection', c => {
+    if(conn && conn.open){ c.on('open', () => c.close()); return; }
     conn = c;
-    c.on('open', () => { Som.pronto(); enviar({t:'cap', som:Som.soando(), voz:Som.vozOk()}); if(!emJogo()){ ['espera','fim'].forEach(i=>$(i).style.display='none'); $('pronto').style.display='flex'; fase='pronto'; } enviar({t:'estado', s: fase==='jogo'?'jogando':fase==='ajuste'?'ajustando':'pronto'}); if(fase==='pronto') setTimeout(()=>falar('Celular conectado! Aperte jogar no celular.'),400); });
-    c.on('data', d => {
-      if(d.t === 'q'){ const ps = d.ps || [d.p]; ultimo = { w:d.w, h:d.h, ps:ps.map(p => p ? p.map(a=>({x:a[0],y:a[1],visibility:a[2]})) : null) }; ultimoT = performance.now(); }
-      else if(d.t === 'iniciar'){ if(!emJogo()) comecar(d.nivel, d.jogadores, d.modo); }
-      else if(d.t === 'pular'){ concluirAjuste(true); }
-    });
-    c.on('close', () => { if(!emJogo()){ fase='espera'; $('pronto').style.display='none'; $('fim').style.display='none'; $('espera').style.display='flex'; } });
+    c.on('open', aoAbrir); c.on('data', aoDados);
+    c.on('close', () => { if(conn === c) aoFechar(); });
   });
   peer.on('disconnected', () => { try{ peer.reconnect(); }catch(e){} });
 }
-$('urlCel').textContent = location.origin + location.pathname.replace(/tv\.html$/,'') + 'celular.html';
+
+function criaWS(info){
+  const ws = new WebSocket(`ws://127.0.0.1:${info.port}/?role=tv`);
+  let c = null;
+  ws.onmessage = ev => {
+    let d; try{ d = JSON.parse(ev.data); }catch(e){ return; }
+    if(d.t === '_open'){ if(conn && conn.open) return; c = { open:true, send:o => ws.send(JSON.stringify(o)) }; conn = c; aoAbrir(); }
+    else if(d.t === '_close'){ if(c){ c.open = false; const era = (conn === c); c = null; if(era) aoFechar(); } }
+    else if(c && conn === c) aoDados(d);
+  };
+  ws.onclose = () => setTimeout(() => criaWS(info), 1500);
+  ws.onerror = () => {};
+}
+
+if(APP) $('boxWeb').style.display='none';
+if(APP){
+  let info = null; try{ info = JSON.parse(window.AndroidTV.info()); }catch(e){}
+  if(info){
+    $('boxApp').style.display = 'flex';
+    qrPara($('qrApp'), `danca://${info.ip}:${info.port}/${info.token}`);
+    $('infoApp').innerHTML = `Sem câmera? Digite no app:<br>IP <b>${info.ip}</b> · código <b>${info.token}</b>`;
+    $('txtWeb').textContent = '';
+    criaWS(info);
+  } else { $('boxApp').style.display = 'none'; }
+}
+$('urlCel').textContent = (APP ? SITE : location.origin + location.pathname.replace(/tv\.html$/,'')) + 'celular.html';
 criaPeer();
 addEventListener('click', ()=>Som.pronto());
 addEventListener('keydown', e => { Som.pronto(); if(e.key==='Enter' && conn && conn.open){ if(fase==='ajuste') concluirAjuste(true); else if(!emJogo()) comecar(NIVEL, NJ, MODO); } });
