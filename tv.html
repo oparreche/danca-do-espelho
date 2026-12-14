@@ -267,6 +267,7 @@ function desenhaCena(){
 const DICAS = {
   falta:['📷 Fique na frente da câmera','Fique na frente da câmera!'],
   tras:['↔ Dê um passo para trás: preciso ver a cabeça e os pés','Dê um passo para trás, para a câmera ver seus pés.'],
+  trasMeio:['↔ Dê um passo para trás: preciso ver a cabeça e os cotovelos','Dê um passo para trás, para a câmera ver sua cabeça e seus braços.'],
   frente:['↕ Chegue um pouquinho mais perto','Chegue um pouquinho mais perto.'],
   meio:['🎯 Fique no meio da tela','Fique no meio da tela.'],
   esq:['⬅ Jogador 1: fique do lado esquerdo','Jogador um, fique do lado esquerdo.'],
@@ -287,15 +288,15 @@ function avalia(p, i){
   const ombroY = (p[11].y+p[12].y)/2;
   r.alcanceY = ombroY - 1.7*swy;                       // até onde chegam as mãos com os braços levantados
   r.cab = p[0].visibility>.3 && p[0].y>.02;
-  r.pes = MODO==='meio' ? (vis(p,23,24) && p[23].y<.985 && p[24].y<.985)
+  r.pes = MODO==='meio' ? (vis(p,13,14) && p[13].y<.985 && p[14].y<.985)   // meio corpo: basta ver a cabeça, ombros e cotovelos (a cintura pode ficar fora da tela)
                         : (vis(p,27,28) && p[27].y<.985 && p[28].y<.985);
   const sx = 1 - (p[11].x+p[12].x)/2, [a,b] = zonaDe(i);
   const m = (b-a)*.12; r.pos = sx>=a+m && sx<=b-m;
-  const base = MODO==='meio' ? (p[23].y+p[24].y)/2 : (p[27].y+p[28].y)/2;
+  const base = MODO==='meio' ? ombroY : (p[27].y+p[28].y)/2;
   const altura = r.cab && r.pes ? (base - p[0].y) : 1;
-  const alturaMin = MODO==='meio' ? .2 : .42;
+  const alturaMin = MODO==='meio' ? .07 : .42;
   const meiaLarg = 2.1*swy/ar;                          // meia envergadura (braços abertos), em fração da largura
-  if(!r.cab || !r.pes) r.dica = 'tras';
+  if(!r.cab || !r.pes) r.dica = MODO==='meio' ? 'trasMeio' : 'tras';
   else if(r.alcanceY < .02) r.dica = 'espCima';
   else if(altura < alturaMin) r.dica = 'frente';
   else if(!r.pos) r.dica = NJ===1 ? 'meio' : (i===0 ? 'esq' : 'dir');
@@ -311,7 +312,7 @@ function ajusteTick(){
     const r = avalia(ultimo.ps[i], i); a.ok[i] = r.ok; a.alcance[i] = r.alcanceY;
     if(!r.ok){ todos = false; if(!dica) dica = (!ultimo.ps[i] && NJ>1 && presentes>0) ? 'outro' : r.dica; }
     linhas.push((NJ>1 ? '<b style="color:'+CORES[i]+'">Jogador '+(i+1)+'</b><br>' : '') +
-      (r.cab?'✅':'⬜')+' Cabeça &nbsp; '+(r.pes?'✅':'⬜')+(MODO==='meio'?' Cintura':' Pés')+' &nbsp; '+(r.ok?'✅':'⬜')+' Lugar'+(r.alcanceY!==null ? ' &nbsp; '+(r.alcanceY>=.02?'✅':'⬜')+' Espaço' : ''));
+      (r.cab?'✅':'⬜')+' Cabeça &nbsp; '+(r.pes?'✅':'⬜')+(MODO==='meio'?' Braços':' Pés')+' &nbsp; '+(r.ok?'✅':'⬜')+' Lugar'+(r.alcanceY!==null ? ' &nbsp; '+(r.alcanceY>=.02?'✅':'⬜')+' Espaço' : ''));
   }
   if(NJ===2 && todos && ultimo.ps[0] && ultimo.ps[1]){
     const m0 = medidas(ultimo.ps[0]), m1 = medidas(ultimo.ps[1]);
@@ -335,7 +336,7 @@ function comecar(nivel, nj, modo){
   $('top').style.display='none'; $('card').style.display='none'; $('tempoBox').style.display='none';
   jogadores = []; ajuste = { ok:[false,false], okDesde:0, ultDica:null, ultDicaT:0, alcance:[null,null] };
   fase = 'ajuste'; $('ajuste').style.display = 'block'; $('ajBar').style.width='0'; $('aviso').textContent='';
-  falar(NJ===1 ? (MODO==='meio' ? 'Vamos ajustar a posição. Fique de pé no meio da tela, mais perto da câmera. Preciso ver você da cabeça até a cintura.' : 'Vamos ajustar a posição. Fique de pé no meio da tela, de frente para a câmera.') : 'Vamos ajustar a posição. O jogador um fica do lado esquerdo, e o jogador dois do lado direito.');
+  falar(NJ===1 ? (MODO==='meio' ? 'Vamos ajustar a posição. Fique de pé no meio da tela, mais perto da câmera. Preciso ver sua cabeça, seus ombros e seus braços.' : 'Vamos ajustar a posição. Fique de pé no meio da tela, de frente para a câmera.') : 'Vamos ajustar a posição. O jogador um fica do lado esquerdo, e o jogador dois do lado direito.');
   enviar({t:'estado', s:'ajustando'});
 }
 function concluirAjuste(pulou){
