@@ -49,23 +49,44 @@ const Som = (() => {
     }, 230);
   }
 
-  /* Voz */
-  function vozOk(){
-    if(!('speechSynthesis' in window)) return false;
-    const v = speechSynthesis.getVoices();
-    return v.some(x => /^pt/i.test(x.lang));
+  /* Voz: falas pré-gravadas (voz neural) com reserva na voz do navegador */
+  let manifesto = null, buffers = {}, fonte = null;
+  async function carregaVozes(){
+    try{
+      const base = new URL('vozes/', document.baseURI).href;
+      manifesto = await (await fetch(base + 'manifest.json')).json();
+      pronto(); // cria o contexto (pode ficar suspenso, mas decodifica)
+      await Promise.all(Object.entries(manifesto).map(async ([txt, arq]) => {
+        try{
+          const ab = await (await fetch(base + arq)).arrayBuffer();
+          buffers[txt] = await new Promise((ok, no) => ctx.decodeAudioData(ab, ok, no));
+        }catch(e){}
+      }));
+    }catch(e){ manifesto = null; }
   }
+  function vozNavegador(){
+    if(!('speechSynthesis' in window)) return false;
+    return speechSynthesis.getVoices().some(x => /^pt/i.test(x.lang));
+  }
+  function vozOk(){ return !!buffers[Object.keys(buffers)[0]] || vozNavegador(); }
   function falar(txt){
-    if(!vozOk()) return false;
+    const b = buffers[txt];
+    if(b && ctx && ctx.state === 'running'){
+      try{ if(fonte){ fonte.stop(); } }catch(e){}
+      try{ speechSynthesis.cancel(); }catch(e){}
+      const src = ctx.createBufferSource(), g = ctx.createGain();
+      src.buffer = b; g.gain.value = 1.6; src.connect(g).connect(ctx.destination); src.start(); fonte = src;
+      return true;
+    }
+    if(!vozNavegador()) return false;
     try{
       speechSynthesis.cancel();
-      const u = new SpeechSynthesisUtterance(txt);
-      const v = speechSynthesis.getVoices();
-      vozPt = v.find(x => /pt-BR/i.test(x.lang)) || v.find(x => /^pt/i.test(x.lang));
-      u.voice = vozPt; u.lang = vozPt.lang; u.rate = 1; u.pitch = 1.2; u.volume = 1;
-      speechSynthesis.speak(u); return true;
+      const u = new SpeechSynthesisUtterance(txt), v = speechSynthesis.getVoices();
+      const vz = v.find(x => /pt-BR/i.test(x.lang)) || v.find(x => /^pt/i.test(x.lang));
+      u.voice = vz; u.lang = vz.lang; u.rate = 1; u.pitch = 1.2; speechSynthesis.speak(u); return true;
     }catch(e){ return false; }
   }
-  if('speechSynthesis' in window){ speechSynthesis.getVoices(); speechSynthesis.onvoiceschanged = () => {}; }
+  if('speechSynthesis' in window){ speechSynthesis.getVoices(); }
+  carregaVozes();
   return { pronto, tocar, musica, falar, vozOk, soando: () => !!ctx && ctx.state === 'running' };
 })();

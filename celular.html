@@ -18,7 +18,8 @@ button{font:inherit;font-weight:900;font-size:26px;border:0;border-radius:40px;p
 button:active{transform:translateY(4px);box-shadow:0 2px 0 #c9a400}
 button:disabled{opacity:.5}
 #cam{display:none}
-video{position:fixed;right:10px;bottom:10px;width:28vw;max-width:150px;border-radius:14px;border:3px solid #ffffff55;transform:scaleX(-1);object-fit:cover;aspect-ratio:3/4}
+#prev{position:fixed;right:10px;bottom:10px;width:34vw;max-width:190px;aspect-ratio:3/4;border-radius:14px;border:3px solid #ffffff55;overflow:hidden;background:#000}
+#prev video,#prev canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
 .niveis{display:flex;gap:8px}.niveis button{font-size:18px;padding:10px 16px;background:#ffffff22;color:#fff;box-shadow:none}.niveis button.on{background:#ffd93d;color:#1b1464}
 #status{font-size:16px;opacity:.9;min-height:1.3em}
 </style>
@@ -40,13 +41,15 @@ video{position:fixed;right:10px;bottom:10px;width:28vw;max-width:150px;border-ra
   <div class="niveis" id="niveis"><button data-n="1">⭐ Fácil</button><button data-n="2" class="on">⭐⭐ Médio</button><button data-n="3">⭐⭐⭐ Difícil</button></div>
   <button id="btnJogar">▶ Jogar</button>
   <div id="status2"></div>
-  <video id="v" playsinline muted autoplay></video>
+  <div id="prev"><video id="v" playsinline muted autoplay></video><canvas id="ov"></canvas></div>
 </div>
 
 <script type="module">
 import { PoseLandmarker, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
 const $ = id => document.getElementById(id);
-const video = $('v');
+const video = $('v'), ov = $('ov'), octx = ov.getContext('2d');
+let suave = null;
+const LIG = [[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],[23,25],[25,27],[24,26],[26,28]];
 let conn, peer, landmarker, rodando = false, ultT = -1;
 
 let temSomTV = false;
@@ -56,7 +59,7 @@ if(qs.get('c')){ $('cod').value = qs.get('c').toUpperCase(); $('cod').style.disp
 
 async function preparaModelo(){
   const fileset = await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm");
-  const op = d => ({ baseOptions:{ modelAssetPath:"https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task", delegate:d }, runningMode:"VIDEO", numPoses:1 });
+  const op = d => ({ baseOptions:{ modelAssetPath:"https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task", delegate:d }, runningMode:"VIDEO", numPoses:1, minPoseDetectionConfidence:.4, minPosePresenceConfidence:.4, minTrackingConfidence:.4 });
   try{ landmarker = await PoseLandmarker.createFromOptions(fileset, op("GPU")); }
   catch(e){ landmarker = await PoseLandmarker.createFromOptions(fileset, op("CPU")); }
 }
@@ -68,7 +71,7 @@ async function conectar(){
   try{
     Som.pronto(); try{ speechSynthesis.cancel(); }catch(e){}
     $('status').textContent = 'Abrindo a câmera…';
-    const stream = await navigator.mediaDevices.getUserMedia({ video:{ facingMode:'user', width:{ideal:640}, height:{ideal:480} }, audio:false });
+    const stream = await navigator.mediaDevices.getUserMedia({ video:{ facingMode:'user', width:{ideal:1280}, height:{ideal:720} }, audio:false });
     video.srcObject = stream; await video.play();
     $('status').textContent = 'Carregando reconhecimento de movimentos…';
     if(!landmarker) await preparaModelo();
@@ -121,11 +124,23 @@ function loop(){
   if(!conn || !conn.open) return;
   const dc = conn.dataChannel; if(dc && dc.bufferedAmount > 65536) return;
   const r = landmarker.detectForVideo(video, performance.now());
+  if(ov.width !== video.videoWidth){ ov.width = video.videoWidth; ov.height = video.videoHeight; }
+  octx.clearRect(0,0,ov.width,ov.height);
   if(r.landmarks && r.landmarks.length){
-    const p = r.landmarks[0].map(q => [Math.round(q.x*1000)/1000, Math.round(q.y*1000)/1000, Math.round((q.visibility ?? 1)*100)/100]);
+    const bruto = r.landmarks[0];
+    // suavização exponencial (reduz tremida; alfa maior = menos atraso)
+    const A = .6;
+    if(!suave) suave = bruto.map(q => ({x:q.x, y:q.y, v:q.visibility ?? 1}));
+    else bruto.forEach((q,i) => { const s = suave[i]; s.x += A*(q.x - s.x); s.y += A*(q.y - s.y); s.v = q.visibility ?? 1; });
+    const p = suave.map(q => [Math.round(q.x*1000)/1000, Math.round(q.y*1000)/1000, Math.round(q.v*100)/100]);
     conn.send({ t:'q', w:video.videoWidth, h:video.videoHeight, p });
-    $('status2').textContent = '';
-  } else $('status2').textContent = 'Não estou vendo ninguém na câmera';
+    // esqueleto no preview + checagem de enquadramento
+    octx.lineWidth = Math.max(3, ov.width/120); octx.strokeStyle = '#4cd964'; octx.fillStyle = '#ffd93d'; octx.lineCap='round';
+    LIG.forEach(([a,b]) => { if(suave[a].v>.3 && suave[b].v>.3){ octx.beginPath(); octx.moveTo(suave[a].x*ov.width, suave[a].y*ov.height); octx.lineTo(suave[b].x*ov.width, suave[b].y*ov.height); octx.stroke(); } });
+    const pes = suave[27].v>.3 && suave[28].v>.3 && suave[27].y<.98 && suave[28].y<.98;
+    const cabeca = suave[0].y > .02;
+    $('status2').textContent = !cabeca ? '⬇ Afaste ou incline o celular: a cabeça está cortada' : (!pes ? '↔ Afaste-se: preciso ver os pés' : '✅ Enquadramento bom');
+  } else { suave = null; $('status2').textContent = 'Não estou vendo ninguém na câmera'; }
 }
 </script>
 </body>
